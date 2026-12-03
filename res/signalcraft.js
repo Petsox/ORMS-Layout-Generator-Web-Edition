@@ -18,6 +18,9 @@
 // load it: its errors are export errors and its equipment is the preview of the instruments.
 import { buildModel, natural, SIGNAL_KINDS } from './emzz-model.js';
 
+/** kinds of shunting signals in the settings and the station file ("druh") */
+export const SHUNT_KINDS = ['seradovaci', 'skupinove'];
+
 const DIRS = { N: [0, -1], S: [0, 1], W: [-1, 0], E: [1, 0] };
 const OPPOSITE = { N: 'S', S: 'N', W: 'E', E: 'W' };
 
@@ -381,22 +384,47 @@ export function convertToStation(grid, options = {}) {
         if (c.entry && !lineBehind(c, c.track)) warnings.push(`${at(c.x, c.y)} vjezdové návěstidlo ${c.name}: za ním není trať (bez výhybky a jiného hlavního návěstidla)`);
     }
     inner = new Set(mains.filter(c => c.sigKind === 'vnitrni').map(c => c.name));
+    // shunting signals: plain, or a group one ("skupinové") in the switch zone, valid for the numbered tracks behind it
+    // (main tracks and sidings: shunting uses both; automatically all of them, the settings may choose: "koleje");
+    // a track with its own shunting signal is "by" it
+    const shuntSignals = signals.filter(c => c.kind === 'shunt' && c.track);
+    for (const c of shuntSignals) {
+        c.behind = labelNumbers.has(c.track) ? [] : tracksBehind(c, true);
+        c.autoKind = c.behind.length ? 'skupinove' : 'seradovaci';
+        const want = cfg(c.name).druh;
+        c.sigKind = SHUNT_KINDS.includes(want) ? want : c.autoKind;
+        c.groupStarts = c.sigKind === 'skupinove' ? groupTracks(c) : [];
+    }
+    /** main tracks a group signal is valid for: those behind it, or the ones chosen in the settings */
+    function groupTracks(c) {
+        const want = cfg(c.name).koleje;
+        const free = c.behind.filter(b => !b.by);
+        if (!Array.isArray(want)) return free;
+        // ["-"] = the settings switched all tracks off
+        for (const n of want) if (n !== '-' && !free.some(b => labelNumbers.get(b.edge) === String(n))) {
+            warnings.push(`${at(c.x, c.y)} skupinové návěstidlo ${c.name}: kolej ${n} pod ním není (nebo má vlastní ${c.kind === 'shunt' ? 'seřaďovací' : 'vložené / cestové'} návěstidlo)`);
+        }
+        return free.filter(b => want.map(String).includes(labelNumbers.get(b.edge)));
+    }
 
     /**
      * Main tracks a group exit signal in the switch zone is valid for: against its direction, the first numbered track
      * on every branch. A track with its own inserted / route signal in front of the group signal (VS, Sc) is "by" it.
+     * For a group shunting signal (shunt = true) every numbered track counts (also a siding), main signals are passed and
+     * a track with its own shunting signal in the same direction is "by" that one.
      */
-    function tracksBehind(c) {
+    function tracksBehind(c, shunt = false) {
+        const numbered = shunt ? labelNumbers : trackNumbers;
         const out = [];
         const walk = (node, dir, visited) => {
             const e = edgeAt(node, dir);
             if (!e || visited.has(e)) return;
             visited = new Set(visited).add(e);
-            if (e !== c.track && trackNumbers.has(e)) { if (!out.some(b => b.edge === e)) out.push({ edge: e, by: null }); return; }
+            if (e !== c.track && numbered.has(e)) { if (!out.some(b => b.edge === e)) out.push({ edge: e, by: null }); return; }
             const n = other(e, node), into = entryInto(e, node);
-            if (n.type === 'signal' && n.kind === 'main' && n.dir === c.dir) {
+            if (n.type === 'signal' && n.kind === (shunt ? 'shunt' : 'main') && n.dir === c.dir) {
                 const own = edgeAt(n, OPPOSITE[n.dir]);
-                if (own && trackNumbers.has(own) && !out.some(b => b.edge === own)) out.push({ edge: own, by: n.name });
+                if (own && numbered.has(own) && !out.some(b => b.edge === own)) out.push({ edge: own, by: n.name });
                 return;
             }
             if (n.type === 'switch') {
@@ -429,15 +457,7 @@ export function convertToStation(grid, options = {}) {
         found.push({ c, targets });
         let starts = [null];
         if (c.sigKind === 'skupinove' && !trackNumbers.has(c.track)) {
-            const want = cfg(c.name).koleje;
-            const free = c.behind.filter(b => !b.by);
-            starts = Array.isArray(want) ? free.filter(b => want.map(String).includes(labelNumbers.get(b.edge))).map(b => b.edge) : free.map(b => b.edge);
-            if (Array.isArray(want)) {
-                // ["-"] = the settings switched all tracks off
-                for (const n of want) if (n !== '-' && !free.some(b => labelNumbers.get(b.edge) === String(n))) {
-                    warnings.push(`${at(c.x, c.y)} skupinové návěstidlo ${c.name}: kolej ${n} pod ním není (nebo má vlastní vložené / cestové návěstidlo)`);
-                }
-            }
+            starts = groupTracks(c).map(b => b.edge);
             if (!starts.length) continue; // every track has its own signal (VS / Sc): no routes of its own
         }
         if (!targets.size) {
@@ -615,6 +635,8 @@ export function convertToStation(grid, options = {}) {
         })).sort((a, b) => natural(a.name, b.name)),
         shunts: signals.filter(c => c.kind === 'shunt').map(c => ({
             name: c.name, x: c.x, y: c.y, box: c.box, autoBox: c.autoBox, validity: 'posun', autoValidity: c.look === 'shunt' ? 'posun' : 'oba',
+            kind: c.sigKind || 'seradovaci', autoKind: c.autoKind || 'seradovaci',
+            behind: (c.behind || []).map(b => ({ number: labelNumbers.get(b.edge), by: b.by })), tracks: cfg(c.name).koleje || null,
         })).sort((a, b) => natural(a.name, b.name)),
         switches: [...cells.values()].filter(c => c.type === 'switch').map(c => ({
             name: c.name, x: c.x, y: c.y, box: c.box, autoBox: c.autoBox, swapped: c.swapped, speed: cfg(c.name).rychlost || null,
@@ -640,6 +662,17 @@ export function convertToStation(grid, options = {}) {
     const nodeIds = {};
     for (const [k, id] of nodes) { const [x, y] = k.split(',').map(Number); nodeIds[id] = [x, y]; }
     const name = (sc.stanice && sc.stanice.nazev) || options.name || 'Stanice';
+    // the area of the layout drawn on the relief in the DK (cells); the main tracks of the sliders are always on it
+    const ra = sc.reliefDK && ['x1', 'y1', 'x2', 'y2'].every(k => Number.isInteger(sc.reliefDK[k])) ? sc.reliefDK : null;
+    if (ra) {
+        const inArea = p => p[0] >= ra.x1 && p[0] <= ra.x2 && p[1] >= ra.y1 && p[1] <= ra.y2;
+        if (!edges.some(e => e.points.some(inArea))) warnings.push(`v oblasti reliéfu v DK (sloupce ${ra.x1}–${ra.x2}, řádky ${ra.y1}–${ra.y2}) není žádná kolej`);
+        const out = edges.filter(e => trackNumbers.has(e) && !e.points.some(inArea));
+        if (out.length) {
+            const p = out[0].points[Math.floor(out[0].points.length / 2)];
+            warnings.push(`${at(p[0], p[1])} ${out.length === 1 ? 'dopravní kolej' : 'dopravní koleje'} ${out.map(e => trackNumbers.get(e)).sort(natural).join(', ')} leží mimo oblast reliéfu v DK; SignalCraft oblast rozšíří, aby na reliéfu ${out.length === 1 ? 'byla' : 'byly'} (řady posuvných knoflíků)`);
+        }
+    }
     const station = {
         id: options.id || slug(name),
         nazev: name,
@@ -678,11 +711,13 @@ export function convertToStation(grid, options = {}) {
             };
         }),
         cesty: routes,
+        ...(ra ? { reliefDK: { od: [ra.x1, ra.y1], do: [ra.x2, ra.y2] } } : {}),
     };
     for (const c of signals.filter(c => c.track)) {
         const rec = { id: c.name, uzel: nodes.get(key(c.x, c.y)), kolej: c.track.id, stavedlo: c.box };
         if (c.kind === 'main') station.navestidla.push({ ...rec, typ: c.entry ? 'vjezdove' : 'odjezdove', druh: c.sigKind, platnost: validity(c) });
-        else if (c.kind === 'shunt') station.posunova.push(rec);
+        // a group shunting signal lists the main tracks it is valid for (SignalCraft does not use them yet)
+        else if (c.kind === 'shunt') station.posunova.push({ ...rec, druh: c.sigKind, ...(c.sigKind === 'skupinove' ? { koleje: c.groupStarts.map(b => b.edge.id) } : {}) });
     }
     for (const e of edges) {
         for (const c of e.distants) {

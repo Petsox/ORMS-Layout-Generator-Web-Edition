@@ -114,7 +114,7 @@ export class Editor {
             html += `<div class="hd row${y % 5 === 0 ? ' five' : ''}">${y}</div>`;
             for (let x = 0; x < cols; x++) html += '<div class="c"></div>';
         }
-        board.innerHTML = html + '<div class="ov sel"></div><div class="ov cur"></div><div class="ov handle" title="Táhněte pro vyplnění"></div><div class="ov ghosts"></div><input class="ov cell-input" spellcheck="false" autocomplete="off">';
+        board.innerHTML = html + '<div class="ov area" hidden><span></span></div><div class="ov sel"></div><div class="ov cur"></div><div class="ov handle" title="Táhněte pro vyplnění"></div><div class="ov ghosts"></div><input class="ov cell-input" spellcheck="false" autocomplete="off">';
         this.cellsEl = [];
         const kids = board.children;
         for (let y = 0; y < rows; y++) {
@@ -125,6 +125,7 @@ export class Editor {
         this.colHd = [...board.querySelectorAll('.hd.col')];
         this.rowHd = [...board.querySelectorAll('.hd.row')];
         this.selEl = board.querySelector('.sel');
+        this.areaEl = board.querySelector('.area');
         this.curEl = board.querySelector('.cur');
         this.handleEl = board.querySelector('.handle');
         this.ghostsEl = board.querySelector('.ghosts');
@@ -146,6 +147,7 @@ export class Editor {
         this.board.style.gridTemplateRows = `${HH}px repeat(${this.grid.rows}, ${cs}px)`;
         this.board.classList.toggle('tiny', cs < 24);
         this.updateSelection();
+        this.placeArea();
         if (this.editing) this.placeInput();
     }
 
@@ -203,6 +205,21 @@ export class Editor {
         [x1, y1] = this.clamp(x1, y1); [x2, y2] = this.clamp(x2, y2);
         this.sel = { ax: x1, ay: y1, cx: x2, cy: y2 };
         this.updateSelection();
+    }
+    /** a framed area of the grid with a caption ({x1, y1, x2, y2, label}), null = none */
+    setArea(r) {
+        this.area = r || null;
+        this.placeArea();
+    }
+    placeArea() {
+        const el = this.areaEl, r = this.area;
+        if (!el) return;
+        el.hidden = !r;
+        if (!r) return;
+        const cs = this.cs;
+        el.style.left = HW + r.x1 * cs + 'px'; el.style.top = HH + r.y1 * cs + 'px';
+        el.style.width = (r.x2 - r.x1 + 1) * cs + 'px'; el.style.height = (r.y2 - r.y1 + 1) * cs + 'px';
+        el.firstChild.textContent = r.label || '';
     }
     updateSelection() {
         if (!this.selEl) return;

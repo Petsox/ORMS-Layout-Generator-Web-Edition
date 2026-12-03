@@ -985,6 +985,12 @@ const signalCraft = initSignalCraft({
     save: sc => store.set('scSettings', sc),
     locate: (x, y) => { if (settings.view === 'preview') setView('split'); editor.flash(x, y); editor.select(x, y, false, false); },
     setMarks: marks => { scMarks = marks; applyMarks(); },
+    /** the selected rectangle of the grid {x1, y1, x2, y2} */
+    selection: () => editor.rect,
+    /** frame of an area in the grid (null = none) */
+    setArea: r => editor.setArea(r),
+    /** selects an area of the grid and scrolls to it */
+    selectArea: r => { if (settings.view === 'preview') setView('split'); editor.selectRect(r.x1, r.y1, r.x2, r.y2); editor.reveal(r.x1, r.y1, true); editor.board.focus({ preventScroll: true }); },
     toast,
     onResult: () => { inspectorKey = ''; renderInspector(); },
     tab: settings.scTab,

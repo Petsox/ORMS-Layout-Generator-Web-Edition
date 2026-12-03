@@ -21,6 +21,12 @@ const KIND_HELP = {
     vlozene: 'VS / VL na koleji pod skupinovým: „Odjezdové návěstidlo dovoluje jízdu“',
     vnitrni: 'nemá vlastní cesty, rozsvítí se, když přes něj vede vjezd',
 };
+/** kinds of shunting signals: a group one stands in the switch zone and is valid for several main tracks */
+export const SHUNT_KIND_TITLE = { seradovaci: 'seřaďovací', skupinove: 'skupinové' };
+const SHUNT_KIND_HELP = {
+    seradovaci: 'platí pro kolej, na které stojí',
+    skupinove: 'stojí ve zhlaví a platí pro víc kolejí (zaškrtnuté koleje za ním, i manipulační)',
+};
 // speed through the diverging position of a switch (EMZZ: 40–160 km/h, ORMS: 40 when not given)
 export const SPEEDS = [40, 50, 60, 80, 100, 120];
 export const VALIDITY_TITLE = { posun: 'pro posun', vlak: 'pro jízdu vlaku', oba: 'pro posun i jízdu vlaku' };
@@ -52,9 +58,16 @@ function parseVia(s) {
 }
 const viaText = o => Object.entries(o || {}).map(([k, v]) => k + (v === '+' ? '+' : '−')).join(' ');
 
+/** the area of the layout drawn on the relief in the DK ({x1, y1, x2, y2}, cells), null = the whole layout */
+export function reliefArea(sc) {
+    const a = sc && sc.reliefDK;
+    return a && ['x1', 'y1', 'x2', 'y2'].every(k => Number.isInteger(a[k])) ? a : null;
+}
+
 /**
  * @param {{grid, load: () => object, save: (sc: object) => void, locate: (x:number, y:number) => void,
- *          setMarks: (m: Map) => void, toast: Function, onResult: () => void, tab?: string, onTab?: (t: string) => void}} env
+ *          setMarks: (m: Map) => void, toast: Function, onResult: () => void, tab?: string, onTab?: (t: string) => void,
+ *          selection: () => object, setArea: (r: object|null) => void, selectArea: (r: object) => void}} env
  */
 export function initSignalCraft(env) {
     const $ = s => document.querySelector(s);
@@ -101,7 +114,13 @@ export function initSignalCraft(env) {
         fn(sc);
         prune(sc);
         env.save(sc);
+        showArea();
         if (active) run();
+    }
+    /** the frame of the relief area in the grid, in the SignalCraft mode only */
+    function showArea() {
+        const a = reliefArea(sc);
+        env.setArea && env.setArea(active && a ? { ...a, label: 'Reliéf v DK' } : null);
     }
     function boxIndex(id) { return res && res.info ? res.info.boxes.findIndex(b => b.id === id) : -1; }
 
@@ -196,6 +215,15 @@ export function initSignalCraft(env) {
             });
             return;
         }
+        if (e.target.closest('#scReliefSel')) {
+            const r = env.selection();
+            if (r.x1 === r.x2 || r.y1 === r.y2) { env.toast('Nejdřív v mřížce tažením myší označte obdélník kolem části kolejiště, která má být na reliéfu', { error: true }); return; }
+            change(s => { s.reliefDK = { x1: r.x1, y1: r.y1, x2: r.x2, y2: r.y2 }; });
+            env.toast(`Reliéf v DK: sloupce ${r.x1}–${r.x2}, řádky ${r.y1}–${r.y2}`);
+            return;
+        }
+        if (e.target.closest('#scReliefAll')) { change(s => { delete s.reliefDK; }); env.toast('Reliéf v DK: celé kolejiště'); return; }
+        if (e.target.closest('#scReliefShow')) { const a = reliefArea(sc); if (a) env.selectArea(a); return; }
         if (e.target.closest('#scAddCouple')) {
             const a = $('#scNewCa').value, b = $('#scNewCb').value;
             if (!a || !b || a === b) { env.toast('Vyberte dvě různé výhybky', { error: true }); return; }
@@ -217,6 +245,9 @@ export function initSignalCraft(env) {
     const kindSelect = (s, o) => `<select ${path(['prvky', s.name, 'druh'])} data-default="">
         <option value="">auto (${KIND_TITLE[s.autoKind]})</option>
         ${Object.entries(KIND_TITLE).map(([k, t]) => `<option value="${k}"${o.druh === k ? ' selected' : ''} title="${esc(KIND_HELP[k])}">${t}</option>`).join('')}</select>`;
+    const shuntKindSelect = (s, o) => `<select ${path(['prvky', s.name, 'druh'])} data-default="">
+        <option value="">auto (${SHUNT_KIND_TITLE[s.autoKind]})</option>
+        ${Object.entries(SHUNT_KIND_TITLE).map(([k, t]) => `<option value="${k}"${o.druh === k ? ' selected' : ''} title="${esc(SHUNT_KIND_HELP[k])}">${t}</option>`).join('')}</select>`;
     // validity: "posun" makes a main signal a shunting one (blue shunt lever, no train routes), "vlak" = no shunt
     // lever, "oba" = shunt lever with a red plate
     const validitySelect = (s, o) => `<select ${path(['prvky', s.name, 'platnost'])} data-default="">
@@ -309,11 +340,18 @@ export function initSignalCraft(env) {
             return `<tr><td>${where(s.x, s.y, s.name)}</td><td>${kindSelect(s, o)}</td><td>${validitySelect(s, o)}</td><td>${boxDot(s.box)}${boxSelect(['prvky', s.name, 'stavedlo'], o.stavedlo, s.autoBox, i.boxes)}</td>
                 <td>${s.kind === 'skupinove' ? groupTracks(s) : ''}</td><td class="num">${routesOf(s.name) || '<span class="muted">–</span>'}</td></tr>`;
         });
-        const simple = (list, title, valid) => list.length ? `<h3 class="sc-h">${title}</h3><table class="sc-tab narrow"><thead><tr><th>Název</th>${valid ? '<th>Platí</th>' : ''}<th>Stavědlo</th></tr></thead><tbody>${list.map(s =>
-            `<tr><td>${where(s.x, s.y, s.name)}</td>${valid ? `<td>${validitySelect(s, cfg(s.name))}</td>` : ''}<td>${boxDot(s.box)}${boxSelect(['prvky', s.name, 'stavedlo'], cfg(s.name).stavedlo, s.autoBox, i.boxes)}</td></tr>`).join('')}</tbody></table>` : '';
-        return `<p class="sc-pozn">Druh se odhaduje z kolejiště a předpony názvu. <b>Platí</b>: hlavní návěstidlo platné i pro posun má posunovou kličku (červený štítek), platné jen pro jízdu vlaku ji nemá; platné jen pro posun se stane seřaďovacím (modrý štítek, bez vlakových cest). <b>Skupinové</b> návěstidlo ve zhlaví dostane cestu z každé zaškrtnuté koleje (na závěrníku pak je číslo koleje); kolej s vlastním vloženým nebo cestovým návěstidlem (VS, Sc) ho nepotřebuje.</p>
+        const simple = (list, title) => list.length ? `<h3 class="sc-h">${title}</h3><table class="sc-tab narrow"><thead><tr><th>Název</th><th>Stavědlo</th></tr></thead><tbody>${list.map(s =>
+            `<tr><td>${where(s.x, s.y, s.name)}</td><td>${boxDot(s.box)}${boxSelect(['prvky', s.name, 'stavedlo'], cfg(s.name).stavedlo, s.autoBox, i.boxes)}</td></tr>`).join('')}</tbody></table>` : '';
+        // shunting signals: kind (group in the switch zone with its tracks), validity, signal box
+        const shunts = i.shunts.length ? `<h3 class="sc-h">Seřaďovací návěstidla (posunové kličky s modrým štítkem)</h3>
+            <table class="sc-tab"><thead><tr><th>Návěstidlo</th><th>Druh</th><th>Platí</th><th>Stavědlo</th><th>Skupinové: platí pro koleje</th></tr></thead><tbody>${i.shunts.map(s => {
+                const o = cfg(s.name);
+                return `<tr><td>${where(s.x, s.y, s.name)}</td><td>${shuntKindSelect(s, o)}</td><td>${validitySelect(s, o)}</td><td>${boxDot(s.box)}${boxSelect(['prvky', s.name, 'stavedlo'], o.stavedlo, s.autoBox, i.boxes)}</td>
+                    <td>${s.kind === 'skupinove' ? groupTracks(s) : ''}</td></tr>`;
+            }).join('')}</tbody></table>` : '';
+        return `<p class="sc-pozn">Druh se odhaduje z kolejiště a předpony názvu. <b>Platí</b>: hlavní návěstidlo platné i pro posun má posunovou kličku (červený štítek), platné jen pro jízdu vlaku ji nemá; platné jen pro posun se stane seřaďovacím (modrý štítek, bez vlakových cest). <b>Skupinové</b> návěstidlo ve zhlaví dostane cestu z každé zaškrtnuté koleje (na závěrníku pak je číslo koleje); kolej s vlastním vloženým nebo cestovým návěstidlem (VS, Sc) ho nepotřebuje. <b>Skupinové seřaďovací</b> návěstidlo ve zhlaví platí pro zaškrtnuté koleje za ním (kolej s vlastním seřaďovacím návěstidlem ho nepotřebuje); v souboru stanice jsou jeho koleje uvedené, SignalCraft je zatím nepoužívá.</p>
             <table class="sc-tab"><thead><tr><th>Návěstidlo</th><th>Druh</th><th>Platí</th><th>Stavědlo</th><th>Skupinové: platí pro koleje</th><th class="num">Cest</th></tr></thead><tbody>${rows.join('')}</tbody></table>
-            ${simple(i.shunts, 'Seřaďovací návěstidla (posunové kličky s modrým štítkem)', true)}${simple(i.crossings, 'Přejezdy (krabička na poličce stavědla)')}`;
+            ${shunts}${simple(i.crossings, 'Přejezdy (krabička na poličce stavědla)')}`;
     }
 
     function vyhybky() {
@@ -427,7 +465,15 @@ export function initSignalCraft(env) {
                 </div>
                 <div class="sc-lbl">Kolejové závěrníky <span class="muted">(číslo koleje, výhybky v − a v +)</span></div>${locks || '<span class="muted">žádné</span>'}</div>`;
         });
-        return `<p class="sc-pozn">Takhle SignalCraft přístroje postaví (stejná logika jako ve hře), hradla zleva doprava jako na přístroji. Červený štítek = návěstní hradlo, bílý se zeleným písmem = závěr výměn, černý = hradlová zarážka, bílý s černým písmem = souhlasové hradlo mezi stavědly.</p>${cards.join('')}`;
+        return `<p class="sc-pozn">Takhle SignalCraft přístroje postaví (stejná logika jako ve hře), hradla zleva doprava jako na přístroji. Červený štítek = návěstní hradlo, bílý se zeleným písmem = závěr výměn a souhlasové hradlo mezi stavědly, černý = hradlová zarážka.</p>${reliefSection()}${cards.join('')}`;
+    }
+    function reliefSection() {
+        const a = reliefArea(sc);
+        return `<div class="sc-dev"><h3>Reliéf v dopravní kanceláři</h3>
+            <p class="sc-pozn">Na reliéfu přístroje v DK se nakreslí jen označená část kolejiště (v mřížce zelený čárkovaný rámeček), aby tam nebylo zbytečně všechno. Koleje na hranici oblasti končí na okraji reliéfu; traťová kolej má „T…“ a název sousední stanice tam, kde do oblasti vstupuje. Dopravní koleje stavědel (řady posuvných knoflíků) jsou na reliéfu vždy.</p>
+            <div class="sc-pridat">Oblast: <b>${a ? `sloupce ${a.x1}–${a.x2}, řádky ${a.y1}–${a.y2}` : 'celé kolejiště'}</b>
+                <button type="button" class="btn small" id="scReliefSel" title="Nejdřív v mřížce tažením myší označte obdélník">Použít výběr v mřížce</button>
+                ${a ? '<button type="button" class="btn small" id="scReliefShow">Ukázat v mřížce</button><button type="button" class="btn small" id="scReliefAll">Celé kolejiště</button>' : ''}</div></div>`;
     }
 
     // ---------------------------------------------------------------- inspector section for the selected cell
@@ -445,7 +491,14 @@ export function initSignalCraft(env) {
         }
         if (c.kind === 'signal') {
             const s = i.signals.find(x => x.name === c.name), sh = i.shunts.find(x => x.name === c.name);
-            if (sh) return head + `<label class="field">Platí ${validitySelect(sh, cfg(sh.name))}</label><label class="field">Stavědlo ${boxSelect(['prvky', sh.name, 'stavedlo'], cfg(sh.name).stavedlo, sh.autoBox, i.boxes)}</label></div>`;
+            if (sh) {
+                const o = cfg(sh.name);
+                let h = head + `<label class="field">Druh ${shuntKindSelect(sh, o)}<small>${esc(SHUNT_KIND_HELP[sh.kind])}</small></label>
+                    <label class="field">Platí ${validitySelect(sh, o)}</label>
+                    <label class="field">Stavědlo ${boxSelect(['prvky', sh.name, 'stavedlo'], o.stavedlo, sh.autoBox, i.boxes)}</label>`;
+                if (sh.kind === 'skupinove') h += `<div class="field">Platí pro koleje<div>${groupTracks(sh)}</div></div>`;
+                return h + '</div>';
+            }
             if (!s) return '';
             const o = cfg(s.name);
             let h = head + `<label class="field">Druh ${kindSelect(s, o)}<small>${esc(KIND_HELP[s.kind])}</small></label>
@@ -470,6 +523,7 @@ export function initSignalCraft(env) {
     return {
         activate(on) {
             active = on;
+            showArea();
             if (on) run(); else env.setMarks(new Map());
         },
         schedule,
@@ -489,6 +543,7 @@ export function initSignalCraft(env) {
             sc = next || {};
             env.save(sc);
             nameInput.value = (sc.stanice && sc.stanice.nazev) || '';
+            showArea();
             if (active) run();
         },
         get result() { return res; },

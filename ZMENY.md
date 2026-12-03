@@ -1,5 +1,26 @@
 # ORMS Layout Generator – změny
 
+## 3. 12. 2026 – oblast reliéfu v DK
+
+- Režim SignalCraft, záložka Přístroje, **Reliéf v dopravní kanceláři**: označený obdélník mřížky (Použít výběr
+  v mřížce) je oblast kolejiště, která se nakreslí na reliéf přístroje v DK; Celé kolejiště ji zruší, Ukázat v mřížce
+  ji označí. V mřížce je v režimu SignalCraft vidět jako zelený čárkovaný rámeček (res/editor.js `setArea`).
+- Nastavení `reliefDK` ({x1, y1, x2, y2}, buňky), v souboru stanice `"reliefDK": {"od": [x, y], "do": [x, y]}`.
+  SignalCraft koleje ořízne na hranici oblasti, popisek tratě dá tam, kde traťová kolej do oblasti vstupuje, a oblast
+  vždy rozšíří o dopravní koleje stavědel; generátor upozorní, když nějaká leží mimo ni nebo v oblasti není kolej.
+  Otevření stanice oblast obnoví.
+- Štítek souhlasového hradla v záložce Přístroje je bílý se zeleným písmem, stejně jako ve hře.
+
+## 3. 12. 2026 – skupinová seřaďovací návěstidla
+
+- Seřaďovací návěstidlo ve zhlaví může být **skupinové** a platit pro víc kolejí, stejně jako skupinové hlavní
+  návěstidlo: automaticky, když za ním (proti jeho směru) jsou očíslované koleje; počítají se i manipulační koleje,
+  hlavní návěstidla po cestě se míjejí, kolej s vlastním seřaďovacím návěstidlem stejného směru je „jeho“.
+- Režim SignalCraft (záložka Návěstidla, panel Buňka): u seřaďovacích návěstidel druh (seřaďovací / skupinové) a koleje,
+  pro které platí (nastavení `druh` a `koleje` jako u hlavních návěstidel).
+- Soubor stanice: `posunova[].druh` (`seradovaci` / `skupinove`) a u skupinového `koleje` (id kolejí). SignalCraft je
+  zatím nepoužívá, stanici načte beze změny. Otevření stanice je obnoví.
+
 ## 3. 12. 2026 – otevření stanice SignalCraftu
 
 - **Otevřít** (i přetažením) načte soubor stanice: stažený `.json` i stanici zkopírovanou ve hře z přístroje v DK

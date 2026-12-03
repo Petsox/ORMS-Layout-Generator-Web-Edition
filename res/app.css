@@ -260,6 +260,13 @@ svg.i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor;
 /* overlays */
 .ov { position: absolute; pointer-events: none; }
 .sel { z-index: 2; border: 2px solid var(--accent); border-radius: 2px; margin: -1px 0 0 -1px; }
+/* area of the layout drawn on the relief of the DK instrument (SignalCraft) */
+.area { z-index: 1; border: 2px dashed #2f8f5b; margin: -1px 0 0 -1px; }
+.area[hidden] { display: none; }
+.area span {
+    position: absolute; left: -2px; bottom: 100%; padding: 1px 6px; border-radius: 3px 3px 0 0;
+    background: #2f8f5b; color: #fff; font-size: 11px; line-height: 16px; white-space: nowrap;
+}
 .sel.multi { background: var(--accent-soft); }
 .cur { z-index: 2; border: 2px solid var(--accent); margin: -1px 0 0 -1px; box-shadow: 0 0 0 1px var(--cell-bg) inset; }
 .handle {
@@ -574,7 +581,7 @@ svg.i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor;
 .sc-plate.nh { background: #d22630; color: #fff; }
 .sc-plate.zv { background: #fff; color: #1a6b3c; border-color: #1a6b3c; }
 .sc-plate.hz { background: #111; color: #fff; }
-.sc-plate.sh { background: #fff; color: #111; border-color: #111; }
+.sc-plate.sh { background: #fff; color: #1a6b3c; border-color: #1a6b3c; }
 .sc-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 0 24px; }
 .sc-levers { display: flex; flex-wrap: wrap; gap: 4px; }
 .sc-pl { display: inline-block; background: #111; color: #fff; font: 600 11.5px var(--mono); padding: 2px 6px; border-radius: 3px; }

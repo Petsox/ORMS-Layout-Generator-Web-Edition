@@ -82,6 +82,12 @@ export function stationToLayout(def) {
     const sc = {};
     const setEl = (name, k, v) => { sc.prvky = sc.prvky || {}; (sc.prvky[name] = sc.prvky[name] || {})[k] = v; };
     if (def.nazev && def.nazev !== 'Stanice') sc.stanice = { nazev: def.nazev };
+    // the area drawn on the relief in the DK
+    const rel = def.reliefDK;
+    if (rel && Array.isArray(rel.od) && Array.isArray(rel.do) && [...rel.od.slice(0, 2), ...rel.do.slice(0, 2)].every(v => Number.isFinite(+v))) {
+        const [ax, ay] = rel.od.map(Number), [bx, by] = rel.do.map(Number);
+        sc.reliefDK = { x1: Math.min(ax, bx), y1: Math.min(ay, by), x2: Math.max(ax, bx), y2: Math.max(ay, by) };
+    }
 
     // ---------- switches ----------
     const nodeUsed = new Set();
@@ -259,12 +265,23 @@ export function stationToLayout(def) {
     const run = () => convertToStation(texts, { sc, name: def.nazev || 'Stanice' });
     const want = new Map(); // element name -> station record
     for (const s of [...mains, ...shunts, ...switches, ...list(def.prejezdy)]) want.set(s.id, s);
-    const mainById = new Map(mains.map(s => [s.id, s]));
+    const mainById = new Map(mains.map(s => [s.id, s])), shuntById = new Map(shunts.map(s => [s.id, s]));
+    const numberOf = new Map([...tracks.values()].map(t => [t.id, String(t.cislo ?? t.oznaceni ?? t.id)]));
     const pairKey = p => [...p].sort(natural).join('/');
     for (let pass = 0; pass < 4; pass++) {
         const info = run().info;
         let changed = false;
-        const set = (name, k, v) => { if (!sc.prvky || !sc.prvky[name] || sc.prvky[name][k] !== v) { setEl(name, k, v); changed = true; } };
+        const set = (name, k, v) => { if (!sc.prvky || !sc.prvky[name] || JSON.stringify(sc.prvky[name][k]) !== JSON.stringify(v)) { setEl(name, k, v); changed = true; } };
+        // group shunting signals: kind and the tracks they are valid for (older station files have neither)
+        for (const s of info.shunts) {
+            const w = shuntById.get(s.name);
+            if (!w || !w.druh) continue;
+            if (s.kind !== w.druh) set(s.name, 'druh', w.druh);
+            if (w.druh !== 'skupinove') continue;
+            const wanted = list(w.koleje).map(id => numberOf.get(id) || id), free = s.behind.filter(b => !b.by).map(b => String(b.number));
+            const all = wanted.length === free.length && wanted.every(n => free.includes(n));
+            if (!all) set(s.name, 'koleje', wanted.length ? wanted : ['-']);
+        }
         for (const s of info.signals) {
             const w = mainById.get(s.name);
             if (!w) continue;
@@ -330,16 +347,17 @@ export function stationToLayout(def) {
         const DEFAULTED = ['rychlost', 'invertovana', 'zkratka'];
         const cmp = (what, a, b, fields) => {
             const byId = new Map(list(b).map(x => [x.id, x]));
+            const norm = v => JSON.stringify(Array.isArray(v) ? [...v].sort() : v ?? null);
             for (const x of list(a)) {
                 const y = byId.get(x.id);
                 if (!y) { notes.push(`${what} ${x.id} po načtení chybí`); continue; }
-                for (const f of fields) if ((x[f] !== undefined || DEFAULTED.includes(f)) && JSON.stringify(x[f] ?? null) !== JSON.stringify(y[f] ?? null)) notes.push(`${what} ${x.id}: ${f} je ${JSON.stringify(y[f] ?? null)}, ve stanici ${JSON.stringify(x[f] ?? null)}`);
+                for (const f of fields) if ((x[f] !== undefined || DEFAULTED.includes(f)) && norm(x[f]) !== norm(y[f])) notes.push(`${what} ${x.id}: ${f} je ${JSON.stringify(y[f] ?? null)}, ve stanici ${JSON.stringify(x[f] ?? null)}`);
                 byId.delete(x.id);
             }
             for (const id of byId.keys()) notes.push(`${what} ${id} navíc oproti stanici`);
         };
         cmp('návěstidlo', mains, st.navestidla, ['druh', 'platnost', 'stavedlo', 'typ']);
-        cmp('seřaďovací návěstidlo', shunts, st.posunova, ['stavedlo']);
+        cmp('seřaďovací návěstidlo', shunts, st.posunova, ['stavedlo', 'druh', 'koleje']);
         cmp('výhybka', switches, st.vyhybky, ['stavedlo', 'rychlost', 'invertovana']);
         cmp('přejezd', def.prejezdy, st.prejezdy, ['stavedlo']);
         cmp('předvěst', def.predvesti, st.predvesti, ['patri', 'stavedlo']);
