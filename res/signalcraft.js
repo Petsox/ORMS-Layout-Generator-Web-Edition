@@ -239,6 +239,7 @@ export function convertToStation(grid, options = {}) {
 
     const trackNumbers = new Map(); // edge -> number (main tracks)
     const labelNumbers = new Map(); // edge -> number written at it (also a track that is not a main track)
+    const labelAt = new Map();      // edge -> its first number label
     for (const p of labels.filter(p => p.number)) {
         // the nearest track; at the same distance the one below the label (numbers are written above the track)
         let e = null, best = 4;
@@ -253,12 +254,35 @@ export function convertToStation(grid, options = {}) {
             errors.push(`${at(p.x, p.y)} kolej má dvě čísla: ${trackNumbers.get(e)} a ${p.number}`);
             continue;
         }
-        if ([...trackNumbers.entries()].some(([ed, n]) => n === p.number && ed !== e)) {
-            errors.push(`${at(p.x, p.y)} číslo koleje ${p.number} je použité dvakrát`);
-            continue;
-        }
         trackNumbers.set(e, p.number);
         labelNumbers.set(e, p.number);
+        if (!labelAt.has(e)) labelAt.set(e, p);
+    }
+    // one number on several tracks: the parts of one track that runs on through switches inside it (a main track with
+    // a switch to sidings in it); they have to follow one another, joined by those switches
+    const byNumber = new Map();
+    for (const [e, n] of trackNumbers) { if (!byNumber.has(n)) byNumber.set(n, []); byNumber.get(n).push(e); }
+    for (const [n, parts] of byNumber) {
+        if (parts.length < 2 || isChain(parts)) continue;
+        for (const e of parts.slice(1)) {
+            const p = labelAt.get(e);
+            errors.push(`${at(p.x, p.y)} číslo koleje ${n} je použité dvakrát; stejné číslo smějí mít jen části jedné koleje, které na sebe navazují výhybkou`);
+            trackNumbers.delete(e); labelNumbers.delete(e);
+        }
+    }
+    function isChain(parts) {
+        const shared = (a, b) => [a.a, a.b].find(c => c === b.a || c === b.b);
+        const adj = new Map(parts.map(e => [e, []]));
+        for (let i = 0; i < parts.length; i++) for (let j = i + 1; j < parts.length; j++) {
+            const c = shared(parts[i], parts[j]);
+            if (!c) continue;
+            if (c.type !== 'switch') return false;
+            adj.get(parts[i]).push([parts[j], c]); adj.get(parts[j]).push([parts[i], c]);
+        }
+        if ([...adj.values()].some(l => l.length > 2 || !l.length || (l.length === 2 && l[0][1] === l[1][1]))) return false;
+        const seen = new Set(), todo = [parts[0]];
+        while (todo.length) { const e = todo.pop(); if (seen.has(e)) continue; seen.add(e); for (const [n] of adj.get(e)) todo.push(n); }
+        return seen.size === parts.length;
     }
     // a numbered track that is not a main track in the settings (e.g. a connecting track): routes run over it
     for (const [e, n] of [...trackNumbers]) if (sc.koleje && sc.koleje[n] && sc.koleje[n].dopravni === false) trackNumbers.delete(e);
@@ -327,11 +351,29 @@ export function convertToStation(grid, options = {}) {
 
     // ---------- 8. track ids ----------
     let counter = 0;
+    const partNo = new Map(); // number -> parts so far (a track of several parts: k6, k6-2 ...)
     for (const e of edges) {
         const line = lines.find(t => t.end === e.a || t.end === e.b);
-        if (labelNumbers.has(e)) e.id = 'k' + labelNumbers.get(e);
+        if (labelNumbers.has(e)) {
+            const n = labelNumbers.get(e), k = (partNo.get(n) || 0) + 1;
+            partNo.set(n, k);
+            e.id = 'k' + n + (k > 1 ? '-' + k : '');
+        }
         else if (line) e.id = 't_' + line.id;
         else e.id = 'u' + (++counter);
+    }
+
+    // a main track going into a switch by its point (a switch standing in the track, e.g. to sidings): when the track
+    // goes on straight behind it up to a switch of the station throat, it is likely the same main track
+    for (const [e, n] of trackNumbers) {
+        for (const c of [e.a, e.b]) {
+            if (c.type !== 'switch' || edgeAt(c, c.point) !== e) continue;
+            const f = edgeAt(c, OPPOSITE[c.point]);
+            if (!f || labelNumbers.has(f)) continue;
+            const far = other(f, c);
+            if (far.type !== 'switch' || edgeAt(far, far.point) === f) continue;
+            warnings.push(`${at(c.x, c.y)} dopravní kolej ${n} vede do výhybky ${c.name} hrotem a za výhybkou pokračuje k výhybce ${far.name}; je-li i to kolej ${n}, napište k ní také popisek ${n} – obě části budou jedna dopravní kolej`);
+        }
     }
 
     // ---------- 9. signals: track they stand on and their kind ----------
@@ -420,7 +462,11 @@ export function convertToStation(grid, options = {}) {
             const e = edgeAt(node, dir);
             if (!e || visited.has(e)) return;
             visited = new Set(visited).add(e);
-            if (e !== c.track && numbered.has(e)) { if (!out.some(b => b.edge === e)) out.push({ edge: e, by: null }); return; }
+            if (e !== c.track && numbered.has(e)) {
+                const len = [...visited].reduce((s, x) => s + x.cells, 0), had = out.find(b => b.edge === e);
+                if (had) had.len = Math.min(had.len, len); else out.push({ edge: e, by: null, len });
+                return;
+            }
             const n = other(e, node), into = entryInto(e, node);
             if (n.type === 'signal' && n.kind === (shunt ? 'shunt' : 'main') && n.dir === c.dir) {
                 const own = edgeAt(n, OPPOSITE[n.dir]);
@@ -435,7 +481,9 @@ export function convertToStation(grid, options = {}) {
             if (n.dirs.length === 2 && !isEnd(n)) walk(n, n.dirs.find(s => s !== into), visited);
         };
         walk(c, OPPOSITE[c.dir], new Set());
-        return out;
+        // a track of several parts counts once: its part nearest along the tracks
+        return out.filter(b => !out.some(o => o !== b && numbered.get(o.edge) === numbered.get(b.edge) && (o.len ?? 1e9) < (b.len ?? 1e9) - 1e-9
+            || (o !== b && numbered.get(o.edge) === numbered.get(b.edge) && (o.len ?? 1e9) === (b.len ?? 1e9) && out.indexOf(o) < out.indexOf(b))));
     }
 
     // ---------- 11. train routes ----------
@@ -446,6 +494,7 @@ export function convertToStation(grid, options = {}) {
     // the tracks with their own inserted / route signal. A route that turns back to the other end of the station (a
     // switch drawn the wrong way round) is not a route: it is reported instead.
     const lineUse = new Map(lines.map(t => [t, { entry: false, exit: false }]));
+    const numberOfId = id => { const e = edges.find(x => x.id === id); return e ? trackNumbers.get(e) : undefined; };
     const found = [];
     const routeList = [];  // every route the layout gives: {key, od, z, na, mijene, auto}
     const off = new Set((sc.cesty && sc.cesty.vypnute) || []);
@@ -454,6 +503,11 @@ export function convertToStation(grid, options = {}) {
         if (c.entry) { const line = lineBehind(c, c.track); if (line) lineUse.get(line).entry = true; }
         const targets = new Map();
         search(c, c.dir, new Set(), targets, c.entry, [], c);
+        // a track of several parts: one route to it, to the part reached the shortest way
+        for (const [id, t] of [...targets]) {
+            const n = numberOfId(id);
+            if (n && [...targets].some(([id2, t2]) => id2 !== id && numberOfId(id2) === n && (t2.len < t.len || (t2.len === t.len && id2 < id)))) targets.delete(id);
+        }
         found.push({ c, targets });
         let starts = [null];
         if (c.sigKind === 'skupinove' && !trackNumbers.has(c.track)) {
@@ -498,8 +552,9 @@ export function convertToStation(grid, options = {}) {
 
     function search(node, dir, visited, targets, entry, passed, start) {
         const add = id => {
-            if (!targets.has(id)) targets.set(id, { direct: false, passed: [] });
+            if (!targets.has(id)) targets.set(id, { direct: false, passed: [], len: Infinity });
             const t = targets.get(id);
+            t.len = Math.min(t.len, [...visited].reduce((s, x) => s + x.cells, 0));
             if (!passed.length) t.direct = true;
             t.passed.push(...passed);
         };
@@ -643,7 +698,8 @@ export function convertToStation(grid, options = {}) {
             plus: c.normal === OPPOSITE[c.point] ? 'přímo' : 'do odbočky', minus: c.reverse === OPPOSITE[c.point] ? 'přímo' : 'do odbočky',
         })).sort((a, b) => natural(a.name, b.name)),
         crossings: crossingNames.map(n => { const c = [...cells.values()].find(x => x.type === 'crossing' && x.name === n); return { name: n, x: c.x, y: c.y, box: c.box, autoBox: c.autoBox }; }),
-        tracks: [...labelNumbers].map(([e, n]) => ({ number: n, main: trackNumbers.has(e), x: e.points[1] ? e.points[1][0] : e.a.x, y: e.points[1] ? e.points[1][1] : e.a.y }))
+        tracks: [...labelNumbers].filter(([e, n], i, all) => all.findIndex(([, m]) => m === n) === i)
+            .map(([e, n]) => ({ number: n, main: trackNumbers.has(e), parts: byNumber.has(n) ? byNumber.get(n).length : 1, x: e.points[1] ? e.points[1][0] : e.a.x, y: e.points[1] ? e.points[1][1] : e.a.y }))
             .sort((a, b) => natural(a.number, b.number)),
         lines: lines.map(t => ({
             id: t.id, code: t.code, name: t.name, autoName: t.autoName, fromText: t.fromText, toText: t.toText, shortName: t.shortName,

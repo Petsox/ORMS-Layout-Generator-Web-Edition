@@ -52,6 +52,15 @@ export function buildModel(def) {
         a.ends.push({ track: t.id, dir: 1 });
         b.ends.push({ track: t.id, dir: -1 });
     }
+    // a main track of several parts (the same number on tracks joined by switches): the one with id "k" + number (or
+    // the first) stands for it, as in SignalCraft (Station.mainTrack)
+    const mainOf = new Map();
+    for (const t of st.tracks.values()) {
+        if (t.number == null || t.number === '') continue;
+        const parts = [...st.tracks.values()].filter(x => x.number === t.number);
+        if (parts.length > 1) mainOf.set(t.id, (parts.find(x => x.id === 'k' + t.number) || parts[0]).id);
+    }
+    st.mainTrack = id => mainOf.get(id) || id;
     const endsIn = (tid, nid) => { const t = st.tracks.get(tid); return !!t && (t.from === nid || t.to === nid); };
     for (const s of def.stavedla || []) st.boxes.set(s.id, { id: s.id, name: s.nazev || s.id, indicators: s.kontrolkyIK });
     for (const v of def.vyhybky || []) {
@@ -168,6 +177,20 @@ export function buildModel(def) {
     const trackNumber = id => { const t = st.tracks.get(id); return !t || empty(t.number) ? id : t.number; };
     st.trackNumber = trackNumber;
 
+    /** the switches inside the main track of a track (several parts of one number) with the positions joining them */
+    function innerSwitches(track) {
+        const out = new Map(), t = st.tracks.get(track);
+        if (!t || t.number == null || t.number === '') return out;
+        const parts = [...st.tracks.values()].filter(x => x.number === t.number);
+        for (const s of st.switches.values()) {
+            const at = parts.filter(x => x.from === s.node || x.to === s.node);
+            if (at.length !== 2) continue;
+            const leg = at[0].id === s.point ? at[1].id : at[1].id === s.point ? at[0].id : null;
+            if (leg) out.set(s.id, leg === s.normal ? '+' : '-');
+        }
+        return out;
+    }
+
     function buildRoute(dc, target) {
         const from = dc.od;
         const sig = st.signals.get(from);
@@ -194,6 +217,9 @@ export function buildModel(def) {
         if (best.b && approach.length) best.b.segments = best.b.segments.slice(approach.length);
         const goalName = line ? line.name : (st.tracks.get(goal).name || goal);
         if (!best.b) { err.push(`cestu ${from}${startTrack ? ' z koleje ' + trackNumber(startTrack) : ''} → ${goalName} nelze v kolejišti najít`); return null; }
+        // a main track of several parts: its inner switches of the box of the route belong to every route to or from it
+        // (Station.innerSwitches; those of another box are not asked for a consent)
+        for (const [k, v] of innerSwitches(line ? (startTrack || sig.track) : goal)) if (!best.b.switches.has(k) && st.switches.get(k).box === sig.box) best.b.switches.set(k, v);
         const flank = dc.bezOdvratu ? new Map() : flankSwitches(best.b.switches);
         // flank protection only by switches of the boxes with switches in the route (SignalCraft extension)
         const routeBoxes = new Set([sig.box, ...[...best.b.switches.keys()].map(k => st.switches.get(k).box)]);
@@ -240,9 +266,10 @@ export function buildModel(def) {
         }
         r.helpers.sort(natural);
     }
+    // routes over a common track (the parts of one main track count as one) or with a switch in other positions
     const inConflict = (a, b) => {
-        const segA = new Set(a.allSegments().map(s => s.track));
-        if (b.allSegments().some(s => segA.has(s.track))) return true;
+        const segA = new Set(a.allSegments().map(s => st.mainTrack(s.track)));
+        if (b.allSegments().some(s => segA.has(st.mainTrack(s.track)))) return true;
         const pb = b.allPositions();
         for (const [k, v] of a.allPositions()) if (pb.has(k) && pb.get(k) !== v) return true;
         return false;
@@ -254,7 +281,7 @@ export function buildModel(def) {
     // ---------- route groups (one per line track and signal box) ----------
     const trackY = id => { const t = st.tracks.get(id); return (st.nodes.get(t.from).y + st.nodes.get(t.to).y) / 2; };
     st.trackY = trackY;
-    const movementTrack = r => (r.type === 'ENTRY' ? r.to : r.startTrack || st.signals.get(r.from).track);
+    const movementTrack = r => st.mainTrack(r.type === 'ENTRY' ? r.to : r.startTrack || st.signals.get(r.from).track);
     st.movementTrack = movementTrack;
     for (const r of routes) {
         let l = null;

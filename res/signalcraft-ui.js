@@ -381,7 +381,7 @@ export function initSignalCraft(env) {
 
     function koleje() {
         const i = res.info;
-        const tracks = i.tracks.map(t => `<tr><td>${where(t.x, t.y, t.number)}</td>
+        const tracks = i.tracks.map(t => `<tr><td>${where(t.x, t.y, t.number)}${t.parts > 1 ? ` <span class="muted" title="stejné číslo má víc částí koleje spojených výhybkou">(${t.parts} části)</span>` : ''}</td>
             <td><label class="chk"><input type="checkbox" ${path(['koleje', t.number, 'dopravni'])} data-default="true"${t.main ? ' checked' : ''}> dopravní kolej</label></td>
             <td class="muted">${t.main ? 'vlakové cesty na ní končí a začínají' : 'cesty přes ni vedou (spojovací, manipulační kolej)'}</td></tr>`);
         const lines = i.lines.map(l => {
@@ -392,7 +392,7 @@ export function initSignalCraft(env) {
                 <td><label class="chk"><input type="checkbox" ${path(['trate', l.id, 'odjezd'])} data-default="${l.autoExit}"${l.exit ? ' checked' : ''}> odjezd</label></td></tr>`;
         });
         return `<h3 class="sc-h">Číslované koleje</h3>
-            <p class="sc-pozn">Každá očíslovaná kolej je dopravní kolej: vjezd na ní končí, odjezd z ní začíná a jiná cesta přes ni nevede. Spojovací kolej mezi zhlavími odškrtněte.</p>
+            <p class="sc-pozn">Každá očíslovaná kolej je dopravní kolej: vjezd na ní končí, odjezd z ní začíná a jiná cesta přes ni nevede. Spojovací kolej mezi zhlavími odškrtněte. Kolej, ve které stojí výhybka (např. k manipulačním kolejím), označte stejným číslem před výhybkou i za ní: obě části jsou jedna dopravní kolej.</p>
             <table class="sc-tab narrow"><thead><tr><th>Kolej</th><th></th><th></th></tr></thead><tbody>${tracks.join('')}</tbody></table>
             <h3 class="sc-h">Tratě</h3>
             <p class="sc-pozn">Texty jsou na štítcích hradel („Náv. L od …“, „Závěr výměn T1 do …“) a na reliéfu. <b>Na štítcích</b> nahradí jméno, když se nevejde. <b>Odjezd</b>: na dvoukolejné trati se odjíždí po pravé koleji.</p>

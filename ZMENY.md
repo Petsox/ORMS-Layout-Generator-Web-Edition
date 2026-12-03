@@ -1,5 +1,16 @@
 # ORMS Layout Generator – změny
 
+## 4. 12. 2026 – dopravní kolej s výhybkou uvnitř
+
+- Stejné číslo koleje smí být u několika kolejí, které na sebe navazují výhybkou (výhybka uvnitř dopravní koleje,
+  např. k manipulačním kolejím): jsou to části jedné dopravní koleje. V souboru stanice mají všechny `cislo`, id
+  `k6`, `k6-2` …; vjezd končí na části, na kterou vjede (k jedné koleji vede jedna cesta, nejkratší), skupinové
+  návěstidlo bere nejbližší část. Jinak použité číslo dvakrát zůstává chybou.
+- res/emzz-model.js jako SignalCraft: části jsou pro jezdce, závěrníky a konflikty cest jedna kolej
+  (`st.mainTrack`); výhybky uvnitř koleje svého stavědla patří do cest na kolej i z ní.
+- Upozornění, když dopravní kolej vede do výhybky hrotem a za ní pokračuje k výhybce zhlaví (nejspíš tatáž kolej).
+- Záložka Koleje a tratě ukáže u koleje počet jejích částí.
+
 ## 3. 12. 2026 – oblast reliéfu v DK
 
 - Režim SignalCraft, záložka Přístroje, **Reliéf v dopravní kanceláři**: označený obdélník mřížky (Použít výběr
