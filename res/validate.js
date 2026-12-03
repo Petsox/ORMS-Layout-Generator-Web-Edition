@@ -16,6 +16,7 @@ export function validate(texts, offset = { dx: 0, dy: 0 }) {
     const stats = { track: 0, switch: 0, signal: 0, crossing: 0, label: 0, invalid: 0, cells: 0 };
     const names = { switch: new Map(), signal: new Map() };
     const crossingNames = new Set();
+    const okSwitches = new Set(); // keys (y * cols + x) of switches that are completely fine
 
     for (let y = 0; y < rows; y++) {
         for (let x = 0; x < cols; x++) {
@@ -93,6 +94,8 @@ export function validate(texts, offset = { dx: 0, dy: 0 }) {
                 if (loose.length === c.dirs.length) {
                     add('warn', x, y, `Výhybka „${c.name}“ nemá připojenou žádnou kolej.`, 'connection');
                 }
+                // all three ends connected: a candidate for "completely fine" (no issue in its cell, checked below)
+                if (!loose.length && c.point && !c.problems.length) okSwitches.add(y * cols + x);
             }
         }
     }
@@ -133,5 +136,7 @@ export function validate(texts, offset = { dx: 0, dy: 0 }) {
     const order = { error: 0, warn: 1, info: 2 };
     issues.sort((a, b) => order[a.level] - order[b.level] || a.y - b.y || a.x - b.x);
     stats.crossingNames = crossingNames.size;
-    return { issues, parsed, stats };
+    // a switch is completely fine when its three ends connect and no check reports anything in its cell
+    for (const i of issues) okSwitches.delete(i.y * cols + i.x);
+    return { issues, parsed, stats, okSwitches };
 }

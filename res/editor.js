@@ -38,6 +38,9 @@ const signalShape = (look, dir) => shape('s' + look + dir,
     look === 'main' ? `<polygon points="${TRI[dir]}" fill="#000" stroke="none"/>`
         : look === 'distant' ? `<polygon points="${TRI[dir]}" stroke-width="2.6"/>`
             : `<path d="${CHEV[dir]}" stroke-width="3" stroke-linecap="round"/>`);
+/** point of a switch (hrot): a wedge on the point leg, its tip at the edge the point faces */
+const POINT_TIP = { W: '3,16 12,11 12,21', E: '29,16 20,11 20,21', N: '16,3 11,12 21,12', S: '16,29 11,20 21,20' };
+const pointMark = dir => shape('p' + dir, `<polygon points="${POINT_TIP[dir]}" fill="#000" stroke="none"/>`);
 const crossMark = axis => shape('x' + axis, axis === 'EW'
     ? '<path d="M11 5 V27 M21 5 V27" stroke-width="2.4"/>' : '<path d="M5 11 H27 M5 21 H27" stroke-width="2.4"/>');
 
@@ -55,7 +58,7 @@ function cellHTML(c) {
         case 'switch': {
             if (!c.point) return `<span class="raw bad">${esc(c.text)}</span>`;
             const normal = TRACK_DIRS[c.a], reverse = TRACK_DIRS[c.b].replace(c.point, '');
-            return `<i class="ly rail ${rail(normal)}"></i><i class="ly rail-alt ${rail(reverse)}"></i>` +
+            return `<i class="ly rail ${rail(normal)}"></i><i class="ly rail-alt ${rail(reverse)}"></i><i class="ly sw-point ${pointMark(c.point)}"></i>` +
                 `<b class="nm">${esc(c.name)}</b>${c.inverted ? '<em class="inv" title="Invertovaná výhybka">I</em>' : ''}`;
         }
         case 'signal': {
@@ -176,8 +179,9 @@ export class Editor {
             if (old.get(k) === marks.get(k)) continue;
             const x = k % this.grid.cols, y = Math.floor(k / this.grid.cols);
             const el = this.cellsEl[y][x];
-            // every mark class: checks (e-*), SignalCraft messages (sc-*) and the colour of the signal box (scb, scb-N)
-            for (const cls of [...el.classList]) if (/^(e-|sc-|scb)/.test(cls)) el.classList.remove(cls);
+            // every mark class: checks (e-*), SignalCraft messages (sc-*), the colour of the signal box (scb, scb-N)
+            // and a switch without any issue (sw-ok)
+            for (const cls of [...el.classList]) if (/^(e-|sc-|scb|sw-ok)/.test(cls)) el.classList.remove(cls);
             for (const cls of (marks.get(k) || '').trim().split(' ').filter(Boolean)) el.classList.add(cls);
         }
     }

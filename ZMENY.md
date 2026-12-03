@@ -1,5 +1,14 @@
 # ORMS Layout Generator – změny
 
+## 3. 12. 2026 – zelené výhybky, hrot výhybky
+
+- Výhybka, která je úplně v pořádku (všechny tři konce navazují na kolej, kontrola ani v režimu SignalCraft export
+  u ní nic nehlásí), má v mřížce neprůhledné světle zelené pozadí (v tmavém vzhledu tmavě zelené).
+- Na straně hrotu výhybky je v mřížce i v paletě klínek, jeho špička ukazuje směr hrotu.
+- res/emzz-model.js: cesta skupinového návěstidla z koleje („z“) nezahrnuje výchozí kolej do konfliktů a přejezdů
+  (stejně jako vlastní kolej běžného odjezdového návěstidla), takže vjezd na kolej a odjezd z ní přes skupinové
+  návěstidlo se nevylučují (průjezd). Stejně počítá SignalCraft (Route.runSegments).
+
 ## 25. 11. 2026 – rychlosti výhybek
 
 - Rychlost do odbočky u výhybky (40 výchozí, 50, 60, 80, 100, 120 km/h) v panelu Buňka i v režimu ORMS; jedno nastavení pro

@@ -75,7 +75,7 @@ const app = $('#app');
 let emptyDismissed = false;
 let started = false; // hooks fire only after everything below is defined
 const grid = new Grid();
-let check = { issues: [], stats: {}, parsed: [] };
+let check = { issues: [], stats: {}, parsed: [], okSwitches: new Set() };
 let offset = { dx: 0, dy: 0 };
 let scMarks = new Map();
 let projectName = store.get('projectName', 'config');
@@ -132,6 +132,11 @@ function applyMarks() {
     }
     for (const [k, l] of best) marks.set(k, ' e-' + l);
     for (const [k, cls] of scMarks) marks.set(k, (marks.get(k) || '') + cls);
+    // a switch with nothing to report (also no SignalCraft message) is coloured green
+    for (const k of check.okSwitches) {
+        const m = marks.get(k) || '';
+        if (!/ sc-(error|warn)/.test(m)) marks.set(k, m + ' sw-ok');
+    }
     editor.setMarks(marks);
 }
 

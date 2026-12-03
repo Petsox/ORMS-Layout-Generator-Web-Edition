@@ -12,7 +12,7 @@ Webová aplikace pro kreslení kolejišť pro [ORMS](https://github.com/Petsox/O
 - **Nástroj Kolej**: trať se kreslí tažením myši, oblouky a výhybky (včetně hrotu) se doplní samy. Dále štětec a guma.
 - **Paleta** se všemi symboly a prvky; názvy se číslují automaticky (Vy1, S1, PrS1, Se1, P1 …).
 - **Panel Buňka**: vlastnosti vybraného prvku (poloha výhybky, invertovaná výhybka, druh a směr návěstidla, název), takže formát buňky není potřeba psát ručně.
-- **Kontrola** při každé změně: špatné formáty, výhybky bez hrotu, dvojí názvy, díry v kolejích, popisky v koleji nebo přes sousední prvky, předvěsti bez hlavního návěstidla a další. Chybné buňky jsou v mřížce označené a klik na hlášení je ukáže.
+- **Kontrola** při každé změně: špatné formáty, výhybky bez hrotu, dvojí názvy, díry v kolejích, popisky v koleji nebo přes sousední prvky, předvěsti bez hlavního návěstidla a další. Chybné buňky jsou v mřížce označené a klik na hlášení je ukáže, výhybky úplně v pořádku jsou zelené.
 - **Náhled OpenComputers**: obrazovka vykreslená stejně jako v ORMS (barvy, umístění názvů, popisky, nadpis a tlačítka), se simulací přehazování výhybek a přejezdů.
 - **Automatické centrování**: kolejiště se při uložení posune doprostřed obrazovky, nezůstane nalepené v rohu.
 - **Ukládání do `.lua`**: zeptá se na název souboru a pak na místo uložení (v Chrome a Edge; ve Firefoxu a Safari se soubor stáhne).

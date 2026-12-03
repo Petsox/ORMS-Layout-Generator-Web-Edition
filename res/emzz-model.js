@@ -208,7 +208,9 @@ export function buildModel(def) {
             name: dc.nazev || from + (startTrack ? ` (${trackNumber(startTrack)}. k.)` : '') + ' → ' + (line ? line.name : (!empty(number) ? number + '. k.' : goalName)),
             segments: best.b.segments, switches: best.b.switches, flank, conflicts: [], crossings: [], helpers: [], passed: [],
         };
-        r.allSegments = () => [...r.approach, ...r.segments];
+        // tracks the train runs over (Route.runSegments): the approach to a group signal without the start track, like
+        // the own track of an ordinary exit signal, so an entry to the track and an exit from it can be set together
+        r.allSegments = () => [...r.approach.slice(1), ...r.segments];
         r.allPositions = () => { const p = new Map(r.flank); for (const [k, v] of r.switches) p.set(k, v); return p; };
         r.uses = box => r.box === box || r.helpers.includes(box);
         const segs = r.segments;

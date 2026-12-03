@@ -37,6 +37,8 @@
     --label-bg: #1f3fd1;
     --label-text: #ffffff;
     --name: #3c4658;
+    --sw-ok: #c9f2d2;      /* switch without any issue (opaque light green) */
+    --sw-point: #3c4658;   /* wedge on the point leg of a switch */
 
     --shadow: 0 1px 2px rgba(16, 24, 40, .06), 0 1px 3px rgba(16, 24, 40, .08);
     --shadow-lg: 0 20px 50px rgba(16, 24, 40, .25);
@@ -82,6 +84,8 @@
         --cross: #ff5c63;
         --label-bg: #2a4be0;
         --name: #b9c2d1;
+        --sw-ok: #1f4a2e;
+        --sw-point: #cfd6e2;
         --shadow: 0 1px 2px rgba(0, 0, 0, .3);
         --shadow-lg: 0 20px 50px rgba(0, 0, 0, .55);
         color-scheme: dark;
@@ -210,6 +214,7 @@ svg.i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor;
 .ly.rail-faint { background: var(--rail-faint); }
 .ly.tunnel { background: var(--tunnel); }
 .ly.crossmark { background: var(--cross); }
+.ly.sw-point { background: var(--sw-point); }
 .ly.sig-main { background: var(--sig-main); }
 .ly.sig-distant { background: var(--sig-distant); }
 .ly.sig-shunt { background: var(--sig-shunt); }
@@ -534,6 +539,9 @@ svg.i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor;
 .c.scb { box-shadow: inset 0 0 0 2px var(--scb-c); background: color-mix(in srgb, var(--scb-c) 12%, var(--cell-bg)); }
 .c.scb-0 { --scb-c: var(--scb-0); } .c.scb-1 { --scb-c: var(--scb-1); } .c.scb-2 { --scb-c: var(--scb-2); }
 .c.scb-3 { --scb-c: var(--scb-3); } .c.scb-4 { --scb-c: var(--scb-4); } .c.scb-5 { --scb-c: var(--scb-5); }
+/* a switch with nothing to report: opaque light green (in the SignalCraft mode the ring keeps the signal box colour) */
+.c.sw-ok { background: var(--sw-ok); }
+.c.sw-ok .nm { text-shadow: 0 0 2px var(--sw-ok), 0 0 2px var(--sw-ok), 0 0 3px var(--sw-ok); }
 .sc-seznam { list-style: none; margin: 4px 0 8px; padding: 0; display: flex; flex-direction: column; gap: 3px; }
 .sc-pridat { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0 4px; color: var(--muted); }
 .btn.small { height: 24px; padding: 0 8px; font-size: 12px; }
