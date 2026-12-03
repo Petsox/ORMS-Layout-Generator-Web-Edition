@@ -10,6 +10,7 @@ import { gridToConfig, configToLua, parseLua, parseCSV, download } from './lua.j
 import { buildScreen, paintScreen, centerOffset, switchLabel, signalLabel, COLORS, SCREEN_W, SCREEN_H } from './orms-render.js';
 import { initSignalCraft, settingsToLua, settingsFromLua, SPEEDS } from './signalcraft-ui.js';
 import { DEMO_LUA } from './demo.js';
+import { readStation, stationToLayout } from './station-import.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"]/g, z => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[z]));
@@ -262,8 +263,12 @@ function openFile(file) {
     reader.onload = () => {
         const text = String(reader.result);
         const isLua = /\.lua$/i.test(file.name) || /Config\s*\.\s*\w+\s*=/.test(text);
+        // a SignalCraft station: the downloaded .json, or the station copied out of an instrument in the game (one line)
+        const station = !isLua && /^\s*\{/.test(text) ? readStation(text) : null;
         try {
-            if (isLua) {
+            if (station) {
+                openStation(station, file.name);
+            } else if (isLua) {
                 const r = parseLua(text);
                 if (!r.count) { toast('V souboru nejsou žádné položky Config.Tracks/Signals/…', { error: true }); return; }
                 const scSettings = settingsFromLua(text);
@@ -275,13 +280,24 @@ function openFile(file) {
                 signalCraft.replace({});
                 loadTexts(parseCSV(text), `Načteno z ${file.name}`);
             }
-            projectName = file.name.replace(/\.(csv|lua|txt)$/i, '') || 'config';
+            projectName = file.name.replace(/\.(csv|lua|txt|json)$/i, '') || 'config';
             store.set('projectName', projectName);
         } catch (err) {
             toast('Soubor se nepodařilo načíst: ' + err.message, { error: true });
         }
     };
     reader.readAsText(file);
+}
+/** A station file drawn back into the grid, with the SignalCraft settings that make the export give it again. */
+function openStation(def, fileName) {
+    const r = stationToLayout(def);
+    signalCraft.replace(r.sc);
+    const what = `Načtena stanice ${r.name} z ${fileName}: ${plural(r.counts.switches, 'výhybka', 'výhybky', 'výhybek')}, ${plural(r.counts.signals, 'návěstidlo', 'návěstidla', 'návěstidel')}`;
+    loadTexts(r.texts, what);
+    if (!r.notes.length) return;
+    $('#importSummary').textContent = what + '.';
+    $('#importNotes').innerHTML = r.notes.map(n => `<li>${esc(n)}</li>`).join('');
+    $('#importDialog').showModal();
 }
 $('#fileInput').addEventListener('change', e => { if (e.target.files[0]) openFile(e.target.files[0]); });
 let dragDepth = 0;

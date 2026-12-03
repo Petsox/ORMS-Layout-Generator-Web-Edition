@@ -23,7 +23,7 @@
         <nav class="toolbar" aria-label="Nástroje">
             <div class="tgroup" role="group" aria-label="Soubor">
                 <button class="tb" data-action="new" data-icon="filePlus" title="Nové kolejiště">Nový</button>
-                <button class="tb" data-action="open" data-icon="folder" title="Otevřít .csv nebo .lua (Ctrl+O)">Otevřít</button>
+                <button class="tb" data-action="open" data-icon="folder" title="Otevřít .lua, .csv nebo stanici SignalCraftu (.json, .txt) (Ctrl+O)">Otevřít</button>
                 <button class="tb" data-action="save" data-icon="save" title="Uložit kolejiště jako .lua (Ctrl+S)">Uložit</button>
             </div>
             <div class="tgroup" role="group" aria-label="Historie">
@@ -207,6 +207,23 @@
     </form>
 </dialog>
 
+<!-- opened station: what could not be restored exactly -->
+<dialog class="dlg" id="importDialog" aria-labelledby="importTitle">
+    <header class="dlg-head">
+        <h2 id="importTitle">Načtená stanice</h2>
+        <button class="x" data-close aria-label="Zavřít" title="Zavřít (Esc)">&times;</button>
+    </header>
+    <div class="dlg-body">
+        <p id="importSummary"></p>
+        <p class="note warn">Tohle se ze souboru stanice nepodařilo obnovit přesně, zkontrolujte to v kolejišti a v režimu SignalCraft:</p>
+        <ul class="import-notes" id="importNotes"></ul>
+    </div>
+    <footer class="dlg-foot">
+        <span class="grow"></span>
+        <button class="btn primary" data-close autofocus>OK</button>
+    </footer>
+</dialog>
+
 <!-- shortcuts -->
 <dialog class="dlg" id="keysDialog" aria-labelledby="keysTitle">
     <header class="dlg-head">
@@ -242,8 +259,8 @@
 </dialog>
 
 <div class="toasts" id="toasts" aria-live="polite"></div>
-<div class="drop-overlay" id="dropOverlay" hidden><div>Pusťte soubor .csv nebo .lua</div></div>
-<input type="file" id="fileInput" accept=".csv,.lua,.txt" hidden>
+<div class="drop-overlay" id="dropOverlay" hidden><div>Pusťte soubor .lua, .csv nebo stanici SignalCraftu (.json)</div></div>
+<input type="file" id="fileInput" accept=".csv,.lua,.txt,.json" hidden>
 
 <script type="module" src="./res/app.js"></script>
 </body>

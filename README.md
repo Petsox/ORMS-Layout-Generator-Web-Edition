@@ -30,6 +30,7 @@ Podrobný popis symbolů, formátů buněk, kontrol a konvencí je v [nápověd�
 ## Soubory a zpětná kompatibilita
 
 - **Otevřít** načte `config.lua` (i ručně upravený) i projekty `.csv` z první verze generátoru. Soubor lze také přetáhnout myší do okna. CSV uložené znovu v českém Excelu (se středníky) se načte také.
+- **Otevřít** načte i stanici pro SignalCraft: stažený `.json` i stanici zkopírovanou ve hře z přístroje EMZZ (uloženou jako `.txt`). Kolejiště se nakreslí zpátky do mřížky i s nastavením SignalCraftu.
 - Vygenerovaný `config.lua` má stejný formát jako v první verzi, ORMS není potřeba měnit.
 - Obsah buněk se zapisuje stejně jako dřív (`═ V ╗ Vy1`, `◀ N S1`, `╪ P ═ P1`, `L text`).
 
@@ -46,4 +47,5 @@ Podrobný popis symbolů, formátů buněk, kontrol a konvencí je v [nápověd�
 | `res/lua.js` | export a import `config.lua`, čtení starých `.csv` |
 | `res/orms-render.js` | náhled obrazovky ORMS a centrování |
 | `res/signalcraft.js`, `res/signalcraft-ui.js` | export pro SignalCraft |
+| `res/station-import.js` | otevření souboru stanice SignalCraftu (zpátky do mřížky) |
 | `help.html`, `res/help.css` | nápověda |

@@ -1,5 +1,15 @@
 # ORMS Layout Generator – změny
 
+## 3. 12. 2026 – otevření stanice SignalCraftu
+
+- **Otevřít** (i přetažením) načte soubor stanice: stažený `.json` i stanici zkopírovanou ve hře z přístroje v DK
+  nebo na stavědle (JSON na jednom řádku, např. uložený jako `.txt`).
+- res/station-import.js: koleje, výhybky, návěstidla, předvěsti a přejezdy se nakreslí podle souřadnic ve stanici;
+  popisky tratí, čísel kolejí a stavědel se umístí k jejich koleji / prvku tak, aby je export četl stejně. Nastavení
+  SignalCraftu se dopočítá porovnáním s tím, co export z kolejiště odhadne sám (druh, stavědlo a platnost návěstidel,
+  záměna + / −, rychlost, spřažení, nedopravní koleje, texty tratí, pořadí a názvy stavědel, vypnuté / přidané cesty,
+  „přes“). Nakonec se kolejiště znovu vyexportuje a porovná se stanicí; rozdíly ukáže okno po načtení.
+
 ## 3. 12. 2026 – zelené výhybky, hrot výhybky
 
 - Výhybka, která je úplně v pořádku (všechny tři konce navazují na kolej, kontrola ani v režimu SignalCraft export
