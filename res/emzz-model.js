@@ -418,17 +418,22 @@ function buildEquipment(st, def, err) {
             eq.pointLevers.push({ id: sk.join('/'), switches: sk });
         }
 
-        // track locks
+        // track locks: one per two positions, in sets per line track. A position is one combination of this box's
+        // switches in '−' and in '+': the routes with the same one share it (its number lists their tracks), the routes
+        // of other boxes this box gives its consent to as well - they join the position of their line track, else a set
+        // of their consent block
         for (const r of routes) if (!eq.tracks.includes(st.movementTrack(r))) eq.tracks.push(st.movementTrack(r));
         eq.tracks.sort((a, b) => st.trackY(a) - st.trackY(b));
         let n = 0;
         const byY = (a, b) => st.trackY(st.movementTrack(a)) - st.trackY(st.movementTrack(b));
+        const drafts = [], ownSets = new Map();
         for (const g of eq.groups) {
-            const set = { group: g.id, name: capitalizeParts(directionText(g)) + ' ' + lineName(st, g.id), locks: [] };
+            const set = lockSetDraft(g.id, null);
             const rs = [];
             for (const t of g.directions) rs.push(...routes.filter(r => r.group === g.id && r.type === t).sort(byY));
-            n = addLocks(st, eq, set, g.id, rs, leverName, box.id, n);
-            eq.lockSets.push(set);
+            for (const r of rs) set.place(lockPosition(st, r, leverName, box.id), r, null);
+            drafts.push(set);
+            ownSets.set(g.id, set);
         }
         // consents to other boxes (souhlasová hradla): per signal box of the routes and line track one consent block
         // and a set of track locks of this box's switches
@@ -447,8 +452,19 @@ function buildEquipment(st, def, err) {
             b.text.push('Souhlas', 'pro', shortBox(to));
             if (g) b.text.push(st.lines.get(g).label, dir, lineName(st, g));
             eq.consentRow.push(b.id);
-            const set = { group: b.id, name: 'Souhlas ' + shortBox(to) + (g ? ' ' + dir + ' ' + lineName(st, g) : ''), locks: [], consent: true };
-            n = addLocks(st, eq, set, b.id, [...rs].sort(byY), leverName, box.id, n);
+            const set = lockSetDraft(b.id, 'Souhlas ' + shortBox(to) + (g ? ' ' + dir + ' ' + lineName(st, g) : ''), true);
+            const own = ownSets.get(g);
+            for (const r of [...rs].sort(byY)) {
+                const p = lockPosition(st, r, leverName, box.id);
+                (own && own.has(p) ? own : set).place(p, r, b.id);
+            }
+            drafts.push(set);
+        }
+        for (const d of drafts) {
+            if (!d.positions.length) continue;
+            const set = { group: d.group, name: d.name ?? capitalizeParts(d.directions()) + ' ' + lineName(st, d.group), locks: [] };
+            if (d.consent) set.consent = true;
+            n = d.locks(eq, set, n);
             eq.lockSets.push(set);
         }
         for (const r of all) if (!eq.routeLock.has(r.id)) err.push(`${box.name}: cesta ${r.name} nemá kolejový závěrník (nevede po žádné traťové koleji)`);
@@ -473,7 +489,8 @@ function buildEquipment(st, def, err) {
         eq.indicators = box.indicators || def.kontrolkyIK || 'pristroj';
         st.equipment.set(box.id, eq);
     }
-    // the receiving side of every consent block: in the signal box of the routes, next to the point lock of the line
+    // the receiving side of every consent block: in the signal box of the routes; the consent blocks are always the
+    // rightmost blocks of the row (the giving ones, then the receiving ones)
     for (const giver of st.equipment.values()) {
         for (const bid of giver.consentRow) {
             const gb = giver.blocks.get(bid);
@@ -481,45 +498,62 @@ function buildEquipment(st, def, err) {
             if (!eq) continue;
             const b = { id: gb.partner, kind: 'CONSENT', signals: [], text: ['Souhlas', 'od', shortBox(gb.giver), ...gb.text.slice(3)], group: gb.group, giver: gb.giver, receiver: gb.receiver, partner: gb.id };
             eq.blocks.set(b.id, b);
-            const at = b.group ? eq.rowBox.indexOf('ZV' + b.group) : -1;
-            if (at < 0) eq.rowBox.push(b.id); else eq.rowBox.splice(eq.side === 'S' ? at + 1 : at, 0, b.id);
+            eq.rowBox.push(b.id);
         }
     }
 }
 
 const shortBox = id => { const m = String(id).match(/^ST\s*(\d+)$/i); return m ? 'St. ' + m[1] : id; };
 
-/** track locks of a set: two positions per lock; routes of other boxes share a position with the same switches */
-function addLocks(st, eq, set, group, rs, leverName, box, n) {
-    const pos = [], byKey = new Map();
-    for (const r of rs) {
-        const p = lockPosition(st, r, leverName, box);
-        const foreign = r.box !== box;
-        const key = (foreign ? 'H|' : p.track + '|') + p.minus.join(' ') + '|' + p.plus.join(' ');
-        if (byKey.has(key)) {
-            const q = byKey.get(key);
+/**
+ * Positions of the track locks of a set (a line track, or a consent block) before they get their locks: one per
+ * combination of this box's switches in '−' and '+', shared by all routes with it (the number lists their tracks).
+ */
+function lockSetDraft(group, name, consent = false) {
+    const positions = [], byKey = new Map();
+    const key = p => p.minus.join(' ') + '|' + p.plus.join(' ');
+    return {
+        group, name, consent, positions,
+        has: p => byKey.has(key(p)),
+        /** the route's position p joins the one with the same switches, or is a new one; consentBlock: its consent block */
+        place(p, r, consentBlock) {
+            const q = byKey.get(key(p));
+            if (!q) {
+                p.routes.push(r.id);
+                p.tracks = [p.number];
+                p.consents = consentBlock ? [consentBlock] : [];
+                byKey.set(key(p), p);
+                positions.push(p);
+                return;
+            }
             q.routes.push(r.id);
-            if (foreign) {
-                if (!q.tracks.includes(p.number)) q.tracks.push(p.number);
-                if (q.type !== p.type) q.type = 'BOTH';
-                const s = [...q.tracks].sort(numeric);
-                q.number = s.length > 3 ? s[0] + '–' + s[s.length - 1] : s.join(', ');
-            } else q.type = 'BOTH';
-            continue;
-        }
-        p.routes.push(r.id);
-        p.tracks = [p.number];
-        byKey.set(key, p);
-        pos.push(p);
-    }
-    for (let i = 0; i < pos.length; i += 2) {
-        n++;
-        const kz = { id: 'KZ' + n, number: n, group, positions: [pos[i], pos[i + 1] || null] };
-        eq.trackLocks.set(kz.id, kz);
-        for (let j = i; j < Math.min(i + 2, pos.length); j++) for (const rid of pos[j].routes) eq.routeLock.set(rid, kz.id);
-        set.locks.push(kz.id);
-    }
-    return n;
+            if (!q.tracks.includes(p.number)) q.tracks.push(p.number);
+            if (q.type !== p.type) q.type = 'BOTH';
+            const s = [...q.tracks].sort(numeric);
+            q.number = s.length > 3 ? s[0] + '–' + s[s.length - 1] : s.join(', ');
+            if (consentBlock && !q.consents.includes(consentBlock)) q.consents.push(consentBlock);
+        },
+        /** 'od', 'do' or 'od/do' for the routes of the set */
+        directions() {
+            const inn = positions.some(p => p.type !== 'EXIT'), out = positions.some(p => p.type !== 'ENTRY');
+            return inn && out ? 'od/do' : inn ? 'od' : 'do';
+        },
+        /** two positions per lock, numbered on from n; returns the last number */
+        locks(eq, set, n) {
+            for (let i = 0; i < positions.length; i += 2) {
+                n++;
+                const kz = { id: 'KZ' + n, number: n, group, positions: [positions[i], positions[i + 1] || null], consents: [] };
+                for (const p of kz.positions) {
+                    if (!p) continue;
+                    for (const rid of p.routes) eq.routeLock.set(rid, kz.id);
+                    for (const c of p.consents) if (!kz.consents.includes(c)) kz.consents.push(c);
+                }
+                eq.trackLocks.set(kz.id, kz);
+                set.locks.push(kz.id);
+            }
+            return n;
+        },
+    };
 }
 
 function lockPosition(st, r, leverName, box) {

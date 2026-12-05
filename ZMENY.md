@@ -1,5 +1,15 @@
 # ORMS Layout Generator – změny
 
+## 5. 12. 2026 – sjednocené kolejové závěrníky, souhlasová hradla vpravo
+
+- res/emzz-model.js jako SignalCraft: poloha kolejového závěrníku je jedna pro každou kombinaci výhybek stavědla
+  v − a v +. Cesty na různé koleje se stejnými polohami sdílejí jednu polohu (číslo je seznam kolejí, „1–7“).
+  Cesty jiného stavědla, kterým stavědlo dává souhlas, se přidají k poloze své traťové koleje se stejnými výhybkami;
+  jen ty, které takovou polohu nemají, zůstanou v sadě souhlasového hradla (prázdná sada zmizí). Sada traťové koleje
+  se pak jmenuje podle všech svých směrů („Od/Do Nymburka“).
+- Souhlasová hradla jsou vždy nejvíc vpravo v řadě hradel stavědla (dávající, pak přijímající); přijímající strana
+  už nestojí vedle závěru výměn.
+
 ## 4. 12. 2026 – dopravní kolej s výhybkou uvnitř
 
 - Stejné číslo koleje smí být u několika kolejí, které na sebe navazují výhybkou (výhybka uvnitř dopravní koleje,
