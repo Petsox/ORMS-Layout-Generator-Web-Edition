@@ -424,8 +424,36 @@ export function convertToStation(grid, options = {}) {
         c.sigKind = want && SIGNAL_KINDS.includes(want) ? want : c.autoKind;
         c.entry = c.sigKind === 'vjezdove';
         if (c.entry && !lineBehind(c, c.track)) warnings.push(`${at(c.x, c.y)} vjezdové návěstidlo ${c.name}: za ním není trať (bez výhybky a jiného hlavního návěstidla)`);
+        c.ownTrack = c.sigKind === 'odjezdove' && !trackNumbers.has(c.track) ? exitTrack(c) : null;
     }
     inner = new Set(mains.filter(c => c.sigKind === 'vnitrni').map(c => c.name));
+
+    /**
+     * The main track of an exit signal standing in the switch zone (a switch between its track and the signal, e.g. S1
+     * behind switch 8): its routes start on that track ("z"), so the switches in between belong to them and the track
+     * lock shows the number of the track. The track chosen in the settings ("koleje", one track), otherwise the track
+     * with the number in the signal's name (S1 → 1), otherwise the only track behind it, otherwise the nearest one.
+     * settings = false: the automatic choice (shown in the settings), without messages.
+     */
+    function exitTrack(c, settings = true) {
+        const free = c.behind.filter(b => !b.by);
+        if (!free.length) return null;
+        const want = settings ? cfg(c.name).koleje : null;
+        const chosen = Array.isArray(want) ? free.filter(b => want.map(String).includes(labelNumbers.get(b.edge))) : [];
+        if (Array.isArray(want) && want.some(n => n !== '-') && !chosen.length) {
+            warnings.push(`${at(c.x, c.y)} odjezdové návěstidlo ${c.name}: kolej ${want.filter(n => n !== '-').join(', ')} z nastavení za ním není (nebo má vlastní vložené / cestové návěstidlo)`);
+        }
+        const pool = chosen.length ? chosen : free;
+        if (pool.length === 1) return pool[0];
+        const m = c.name.match(/(\d+[a-z]?)$/i);
+        const named = m && pool.find(b => labelNumbers.get(b.edge) === m[1]);
+        if (named) return named;
+        const near = pool.reduce((a, b) => ((b.len ?? 1e9) < (a.len ?? 1e9) ? b : a));
+        if (settings) warnings.push(`${at(c.x, c.y)} odjezdové návěstidlo ${c.name} stojí ve zhlaví za výhybkou a za ním jsou koleje ` +
+            `${pool.map(b => labelNumbers.get(b.edge)).join(', ')}: odjezd se bere z nejbližší koleje ${labelNumbers.get(near.edge)}; ` +
+            'jinou vyberte v nastavení SignalCraftu (Návěstidla), pro víc kolejí návěstidlo nastavte jako skupinové');
+        return near;
+    }
     // shunting signals: plain, or a group one ("skupinové") in the switch zone, valid for the numbered tracks behind it
     // (main tracks and sidings: shunting uses both; automatically all of them, the settings may choose: "koleje");
     // a track with its own shunting signal is "by" it
@@ -491,8 +519,9 @@ export function convertToStation(grid, options = {}) {
     // signal, ORMS "repeater"); the signals it passes show the route too (mijene = main signals the route may pass).
     // An inner main signal has no routes, point lock or signal block of its own: entry routes pass it.
     // A group exit signal in the switch zone has a route from every track it is valid for ("z" = start track), except
-    // the tracks with their own inserted / route signal. A route that turns back to the other end of the station (a
-    // switch drawn the wrong way round) is not a route: it is reported instead.
+    // the tracks with their own inserted / route signal; an exit signal in the switch zone from its own track
+    // (exitTrack). A route that turns back to the other end of the station (a switch drawn the wrong way round) is not
+    // a route: it is reported instead.
     const lineUse = new Map(lines.map(t => [t, { entry: false, exit: false }]));
     const numberOfId = id => { const e = edges.find(x => x.id === id); return e ? trackNumbers.get(e) : undefined; };
     const found = [];
@@ -513,7 +542,7 @@ export function convertToStation(grid, options = {}) {
         if (c.sigKind === 'skupinove' && !trackNumbers.has(c.track)) {
             starts = groupTracks(c).map(b => b.edge);
             if (!starts.length) continue; // every track has its own signal (VS / Sc): no routes of its own
-        }
+        } else if (c.ownTrack) starts = [c.ownTrack.edge]; // an exit signal behind a switch of its track
         if (!targets.size) {
             warnings.push(`${at(c.x, c.y)} od návěstidla ${c.name} nevede žádná vlaková cesta ` + (c.entry ? '(na číslovanou dopravní kolej)' : 'na trať, zůstane na Stůj'));
             continue;
@@ -687,6 +716,9 @@ export function convertToStation(grid, options = {}) {
             name: c.name, x: c.x, y: c.y, box: c.box, autoBox: c.autoBox, kind: c.sigKind, autoKind: c.autoKind,
             behind: (c.behind || []).map(b => ({ number: labelNumbers.get(b.edge), by: b.by })),
             tracks: cfg(c.name).koleje || null, validity: validity(c), autoValidity: autoValidity(c),
+            // exit signal in the switch zone: the track its routes start on, chosen and automatic
+            start: c.ownTrack ? labelNumbers.get(c.ownTrack.edge) : null,
+            autoStart: c.ownTrack ? labelNumbers.get((exitTrack(c, false) || c.ownTrack).edge) : null,
         })).sort((a, b) => natural(a.name, b.name)),
         shunts: signals.filter(c => c.kind === 'shunt').map(c => ({
             name: c.name, x: c.x, y: c.y, box: c.box, autoBox: c.autoBox, validity: 'posun', autoValidity: c.look === 'shunt' ? 'posun' : 'oba',

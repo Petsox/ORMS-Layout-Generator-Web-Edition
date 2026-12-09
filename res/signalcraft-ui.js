@@ -187,6 +187,12 @@ export function initSignalCraft(env) {
             const boxes = [...root.querySelectorAll('[data-group-track]')].filter(b => b.dataset.groupTrack === name);
             const on = boxes.filter(b => b.checked).map(b => b.value);
             change(s => setPath(s, ['prvky', name, 'koleje'], on.length === boxes.length ? '' : on.length ? on : ['-']));
+            return;
+        }
+        if (el.dataset.exitTrack !== undefined) {
+            // an exit signal in the switch zone: the one track its routes start on ("" = automatic)
+            const v = el.value;
+            change(s => setPath(s, ['prvky', el.dataset.exitTrack, 'koleje'], v ? [v] : ''));
         }
     }
     function onClick(e) {
@@ -260,6 +266,15 @@ export function initSignalCraft(env) {
         return free.map(b => `<label class="chk"><input type="checkbox" data-group-track="${esc(s.name)}" value="${esc(b.number)}"${!s.tracks || s.tracks.map(String).includes(b.number) ? ' checked' : ''}> ${esc(b.number)}</label>`).join(' ')
             + by.map(b => ` <span class="muted" title="kolej má vlastní návěstidlo">${esc(b.number)} (${esc(b.by)})</span>`).join('');
     };
+    // an exit signal in the switch zone (a switch between its track and the signal): the track it belongs to
+    const exitTrackSelect = s => {
+        const free = s.behind.filter(b => !b.by);
+        const chosen = Array.isArray(s.tracks) ? s.start : ''; // tracks in the settings (also left from a group signal)
+        return `<select data-exit-track="${esc(s.name)}" title="kolej, ze které cesty návěstidla začínají (výhybky mezi ní a návěstidlem patří do cesty)">
+            <option value="">auto (${esc(s.autoStart)})</option>
+            ${free.map(b => `<option value="${esc(b.number)}"${chosen === b.number ? ' selected' : ''}>${esc(b.number)}</option>`).join('')}</select>`;
+    };
+    const signalTracks = s => (s.kind === 'skupinove' ? groupTracks(s) : s.start != null ? 'odjezd z koleje ' + exitTrackSelect(s) : '');
 
     function messages(cls, title, texts) {
         if (!texts.length) return '';
@@ -338,7 +353,7 @@ export function initSignalCraft(env) {
         const rows = i.signals.map(s => {
             const o = cfg(s.name);
             return `<tr><td>${where(s.x, s.y, s.name)}</td><td>${kindSelect(s, o)}</td><td>${validitySelect(s, o)}</td><td>${boxDot(s.box)}${boxSelect(['prvky', s.name, 'stavedlo'], o.stavedlo, s.autoBox, i.boxes)}</td>
-                <td>${s.kind === 'skupinove' ? groupTracks(s) : ''}</td><td class="num">${routesOf(s.name) || '<span class="muted">–</span>'}</td></tr>`;
+                <td>${signalTracks(s)}</td><td class="num">${routesOf(s.name) || '<span class="muted">–</span>'}</td></tr>`;
         });
         const simple = (list, title) => list.length ? `<h3 class="sc-h">${title}</h3><table class="sc-tab narrow"><thead><tr><th>Název</th><th>Stavědlo</th></tr></thead><tbody>${list.map(s =>
             `<tr><td>${where(s.x, s.y, s.name)}</td><td>${boxDot(s.box)}${boxSelect(['prvky', s.name, 'stavedlo'], cfg(s.name).stavedlo, s.autoBox, i.boxes)}</td></tr>`).join('')}</tbody></table>` : '';
@@ -349,8 +364,8 @@ export function initSignalCraft(env) {
                 return `<tr><td>${where(s.x, s.y, s.name)}</td><td>${shuntKindSelect(s, o)}</td><td>${validitySelect(s, o)}</td><td>${boxDot(s.box)}${boxSelect(['prvky', s.name, 'stavedlo'], o.stavedlo, s.autoBox, i.boxes)}</td>
                     <td>${s.kind === 'skupinove' ? groupTracks(s) : ''}</td></tr>`;
             }).join('')}</tbody></table>` : '';
-        return `<p class="sc-pozn">Druh se odhaduje z kolejiště a předpony názvu. <b>Platí</b>: hlavní návěstidlo platné i pro posun má posunovou kličku (červený štítek), platné jen pro jízdu vlaku ji nemá; platné jen pro posun se stane seřaďovacím (modrý štítek, bez vlakových cest). <b>Skupinové</b> návěstidlo ve zhlaví dostane cestu z každé zaškrtnuté koleje (na závěrníku pak je číslo koleje); kolej s vlastním vloženým nebo cestovým návěstidlem (VS, Sc) ho nepotřebuje. <b>Skupinové seřaďovací</b> návěstidlo ve zhlaví platí pro zaškrtnuté koleje za ním (kolej s vlastním seřaďovacím návěstidlem ho nepotřebuje); v souboru stanice jsou jeho koleje uvedené, SignalCraft je zatím nepoužívá.</p>
-            <table class="sc-tab"><thead><tr><th>Návěstidlo</th><th>Druh</th><th>Platí</th><th>Stavědlo</th><th>Skupinové: platí pro koleje</th><th class="num">Cest</th></tr></thead><tbody>${rows.join('')}</tbody></table>
+        return `<p class="sc-pozn">Druh se odhaduje z kolejiště a předpony názvu. <b>Platí</b>: hlavní návěstidlo platné i pro posun má posunovou kličku (červený štítek), platné jen pro jízdu vlaku ji nemá; platné jen pro posun se stane seřaďovacím (modrý štítek, bez vlakových cest). <b>Skupinové</b> návěstidlo ve zhlaví dostane cestu z každé zaškrtnuté koleje (na závěrníku pak je číslo koleje); kolej s vlastním vloženým nebo cestovým návěstidlem (VS, Sc) ho nepotřebuje. <b>Odjezdové</b> návěstidlo, které stojí ve zhlaví za výhybkou své koleje, platí pro jednu kolej (podle čísla v názvu, S1 → 1, nebo vybranou): cesta začíná na ní, výhybky mezi ní a návěstidlem do cesty patří a na závěrníku je číslo koleje. <b>Skupinové seřaďovací</b> návěstidlo ve zhlaví platí pro zaškrtnuté koleje za ním (kolej s vlastním seřaďovacím návěstidlem ho nepotřebuje); v souboru stanice jsou jeho koleje uvedené, SignalCraft je zatím nepoužívá.</p>
+            <table class="sc-tab"><thead><tr><th>Návěstidlo</th><th>Druh</th><th>Platí</th><th>Stavědlo</th><th>Platí pro koleje</th><th class="num">Cest</th></tr></thead><tbody>${rows.join('')}</tbody></table>
             ${shunts}${simple(i.crossings, 'Přejezdy (krabička na poličce stavědla)')}`;
     }
 
@@ -505,6 +520,7 @@ export function initSignalCraft(env) {
                 <label class="field">Platí ${validitySelect(s, o)}</label>
                 <label class="field">Stavědlo ${boxSelect(['prvky', s.name, 'stavedlo'], o.stavedlo, s.autoBox, i.boxes)}</label>`;
             if (s.kind === 'skupinove') h += `<div class="field">Platí pro koleje<div>${groupTracks(s)}</div></div>`;
+            else if (s.start != null) h += `<label class="field">Odjezd z koleje ${exitTrackSelect(s)}<small>stojí ve zhlaví za výhybkou: cesta začíná na koleji, výhybky mezi ní a návěstidlem patří do cesty</small></label>`;
             return h + '</div>';
         }
         if (c.kind === 'crossing') {

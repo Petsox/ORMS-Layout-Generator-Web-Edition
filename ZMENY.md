@@ -1,5 +1,14 @@
 # ORMS Layout Generator – změny
 
+## 9. 12. 2026 – odjezdové návěstidlo ve zhlaví
+
+- Odjezdové návěstidlo, které stojí ve zhlaví za výhybkou své koleje (např. S1 za výhybkou 8, za ní koleje 1 a 2), má
+  cestu z koleje (`z`), stejně jako skupinové návěstidlo platné pro jednu kolej. Dřív cesta začínala na krátkém úseku
+  před návěstidlem: na kolejovém závěrníku bylo „u19 do“ místo „1 do“ a výhybky mezi kolejí a návěstidlem v cestě chyběly.
+- Kolej: vybraná v nastavení (`koleje`, jedna kolej), jinak číslo z názvu návěstidla (S1 → 1), jinak jediná kolej za ním,
+  jinak nejbližší s upozorněním. Režim SignalCraft (záložka Návěstidla, panel Buňka): výběr „Odjezd z koleje“.
+- Otevření stanice obnoví vybranou kolej podle `z` v cestách návěstidla.
+
 ## 5. 12. 2026 – sjednocené kolejové závěrníky, souhlasová hradla vpravo
 
 - res/emzz-model.js jako SignalCraft: poloha kolejového závěrníku je jedna pro každou kombinaci výhybek stavědla

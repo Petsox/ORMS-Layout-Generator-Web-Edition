@@ -287,6 +287,11 @@ export function stationToLayout(def) {
             if (!w) continue;
             if (w.druh && s.kind !== w.druh) set(s.name, 'druh', w.druh);
             if (w.platnost && s.validity !== w.platnost) set(s.name, 'platnost', w.platnost);
+            // an exit signal in the switch zone: the track its routes start on ("z"), when the export would take another
+            if (s.start != null && s.kind === 'odjezdove') {
+                const zs = [...new Set(list(def.cesty).filter(r => r.od === s.name && r.z).map(r => numberOf.get(r.z) || r.z))];
+                if (zs.length === 1 && zs[0] !== s.start) set(s.name, 'koleje', zs);
+            }
         }
         for (const e of [...info.signals, ...info.shunts, ...info.switches, ...info.crossings]) {
             const w = want.get(e.name);
