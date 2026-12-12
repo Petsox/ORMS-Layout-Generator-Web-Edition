@@ -101,6 +101,7 @@ export function stationToLayout(def) {
         // the export takes the straight branch as "+"; "+" on the curved one with "−" straight was set as swapped
         if (pl !== OPP[pt] && mi === OPP[pt]) setEl(v.id, 'zamenit', true);
         if (v.rychlost && +v.rychlost !== 40) setEl(v.id, 'rychlost', +v.rychlost);
+        if (v.mechanicka) setEl(v.id, 'mechanicke', true);
     }
 
     // ---------- signals: the direction from the track they stand on, the look from the name (as ORMS) ----------
@@ -257,9 +258,13 @@ export function stationToLayout(def) {
         const m = String(b.id).match(/^ST\s*(\d+)$/i);
         if (b.nazev && (!m || b.nazev !== 'Stavědlo ' + m[1])) o.nazev = b.nazev;
         if (b.kontrolkyIK) o.kontrolkyIK = b.kontrolkyIK;
+        if (b.vymenoveKlicky === 'dole') o.vymenoveKlicky = 'dole';
         if (ordered) o.poradi = i + 1;
         if (Object.keys(o).length) { sc.stavedla = sc.stavedla || {}; sc.stavedla[b.id] = o; }
     });
+
+    // signals with a big lever (the switches are done above)
+    for (const s of [...mains, ...shunts]) if (s.mechanicke) setEl(s.id, 'mechanicke', true);
 
     // ---------- settings by comparison with the export of the drawn layout ----------
     const run = () => convertToStation(texts, { sc, name: def.nazev || 'Stanice' });
@@ -349,7 +354,7 @@ export function stationToLayout(def) {
         const st = res.station;
         // fields missing in the station (older exports: no kind or validity of signals) are not compared, except those
         // whose absence means the default (speed 40, not inverted, no short name)
-        const DEFAULTED = ['rychlost', 'invertovana', 'zkratka'];
+        const DEFAULTED = ['rychlost', 'invertovana', 'zkratka', 'mechanicka', 'mechanicke', 'vymenoveKlicky'];
         const cmp = (what, a, b, fields) => {
             const byId = new Map(list(b).map(x => [x.id, x]));
             const norm = v => JSON.stringify(Array.isArray(v) ? [...v].sort() : v ?? null);
@@ -361,9 +366,10 @@ export function stationToLayout(def) {
             }
             for (const id of byId.keys()) notes.push(`${what} ${id} navíc oproti stanici`);
         };
-        cmp('návěstidlo', mains, st.navestidla, ['druh', 'platnost', 'stavedlo', 'typ']);
-        cmp('seřaďovací návěstidlo', shunts, st.posunova, ['stavedlo', 'druh', 'koleje']);
-        cmp('výhybka', switches, st.vyhybky, ['stavedlo', 'rychlost', 'invertovana']);
+        cmp('návěstidlo', mains, st.navestidla, ['druh', 'platnost', 'stavedlo', 'typ', 'mechanicke']);
+        cmp('seřaďovací návěstidlo', shunts, st.posunova, ['stavedlo', 'druh', 'koleje', 'mechanicke']);
+        cmp('výhybka', switches, st.vyhybky, ['stavedlo', 'rychlost', 'invertovana', 'mechanicka']);
+        cmp('stavědlo', boxes.filter(b => st.stavedla.some(x => x.id === b.id)), st.stavedla, ['vymenoveKlicky']);
         cmp('přejezd', def.prejezdy, st.prejezdy, ['stavedlo']);
         cmp('předvěst', def.predvesti, st.predvesti, ['patri', 'stavedlo']);
         cmp('trať', def.trate, st.trate, ['nazev', 'od', 'do', 'zkratka']);

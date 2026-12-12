@@ -62,14 +62,17 @@ export function buildModel(def) {
     }
     st.mainTrack = id => mainOf.get(id) || id;
     const endsIn = (tid, nid) => { const t = st.tracks.get(tid); return !!t && (t.from === nid || t.to === nid); };
-    for (const s of def.stavedla || []) st.boxes.set(s.id, { id: s.id, name: s.nazev || s.id, indicators: s.kontrolkyIK });
+    for (const s of def.stavedla || []) {
+        if (s.vymenoveKlicky && !['stul', 'dole'].includes(s.vymenoveKlicky)) err.push(`stavědlo ${s.id}: "vymenoveKlicky" musí být "stul" nebo "dole"`);
+        st.boxes.set(s.id, { id: s.id, name: s.nazev || s.id, indicators: s.kontrolkyIK, pointLeversBelow: s.vymenoveKlicky === 'dole' });
+    }
     for (const v of def.vyhybky || []) {
         const n = st.nodes.get(v.uzel);
         if (!n) { err.push(`výhybka ${v.id}: neznámý uzel ${v.uzel}`); continue; }
         for (const [leg, tid] of [['hrot', v.hrot], ['plus', v.plus], ['minus', v.minus]]) if (!endsIn(tid, n.id)) err.push(`výhybka ${v.id}: kolej "${tid}" (${leg}) nekončí v uzlu ${n.id}`);
         if (!st.boxes.has(v.stavedlo)) err.push(`výhybka ${v.id}: neznámé stavědlo ${v.stavedlo}`);
         n.switchId = v.id;
-        st.switches.set(v.id, { id: v.id, node: n.id, point: v.hrot, normal: v.plus, reverse: v.minus, box: v.stavedlo, speed: v.rychlost || 40 });
+        st.switches.set(v.id, { id: v.id, node: n.id, point: v.hrot, normal: v.plus, reverse: v.minus, box: v.stavedlo, speed: v.rychlost || 40, mechanical: !!v.mechanicka });
     }
     for (const t of def.trate || []) {
         const n = st.nodes.get(t.uzel);
@@ -93,13 +96,14 @@ export function buildModel(def) {
         s.repeater = s.kind ? s.kind === 'cestove' : /^(Sc|Lc)/.test(n.id);
         s.inserted = s.kind ? s.kind === 'vlozene' : /^(VS|VL)/.test(n.id);
         s.validity = n.platnost || null;
+        s.mechanical = !!n.mechanicke;
         if (n.platnost && !['vlak', 'oba'].includes(n.platnost)) err.push(`návěstidlo ${n.id}: "platnost" musí být "vlak" nebo "oba" (návěstidlo jen pro posun patří do "posunova")`);
         st.signals.set(n.id, s);
         st.signalIndex.set(n.uzel + '|' + n.kolej, n.id);
     }
     for (const n of def.posunova || []) {
         if (!st.boxes.has(n.stavedlo)) err.push(`posunové návěstidlo ${n.id}: neznámé stavědlo ${n.stavedlo}`);
-        st.shuntSignals.set(n.id, { id: n.id, box: n.stavedlo, track: n.kolej });
+        st.shuntSignals.set(n.id, { id: n.id, box: n.stavedlo, track: n.kolej, mechanical: !!n.mechanicke });
     }
     for (const p of def.prejezdy || []) {
         if (!st.boxes.has(p.stavedlo)) err.push(`přejezd ${p.id}: neznámé stavědlo ${p.stavedlo}`);
@@ -350,7 +354,10 @@ function buildEquipment(st, def, err) {
             box: box.id, name: box.name, blocks: new Map(), rowDK: [], rowBox: [], signalLevers: [], pointLevers: [], tracks: [], trackLocks: new Map(),
             lockSets: [], routeLock: new Map(), groups: st.groups.get(box.id) || [], callingOn: [], shuntLevers: [], crossings: [], relays: [],
             consentRow: [],
+            // big levers of the lever frame (stavěcí páky) from the left, {kind: 'SIGNAL' | 'SHUNT' | 'POINT', name}
+            mechanicalLevers: [], pointLeversBelow: box.pointLeversBelow,
         };
+        const mechanical = (kind, name) => { if (!eq.mechanicalLevers.some(m => m.kind === kind && m.name === name)) eq.mechanicalLevers.push({ kind, name }); };
         const entrySignals = [...new Set(routes.filter(r => r.type === 'ENTRY').map(r => r.from))].sort();
         let side = null;
         for (const nid of entrySignals) for (const l of st.lines.values()) if (l.track === st.signals.get(nid).track) side = l.side;
@@ -407,6 +414,13 @@ function buildEquipment(st, def, err) {
         }
         for (const o of free) pairs.push([null, o]);
         pairs.forEach((p, i) => eq.signalLevers.push({ id: 'K' + (i + 1), a: side === 'S' ? p[1] : p[0], b: side === 'S' ? p[0] : p[1] }));
+        // a side stays on the lever on the desk when some of its signals are not mechanical
+        const signalsOf = bids => [...new Set((bids || []).flatMap(bid => eq.blocks.get(bid).signals))];
+        for (const k of eq.signalLevers) {
+            k.deskA = signalsOf(k.a).some(nid => !st.signals.get(nid).mechanical);
+            k.deskB = signalsOf(k.b).some(nid => !st.signals.get(nid).mechanical);
+            for (const nid of [...signalsOf(k.a), ...signalsOf(k.b)]) if (st.signals.get(nid).mechanical) mechanical('SIGNAL', nid);
+        }
 
         // point levers
         const sws = [...st.switches.values()].filter(s => s.box === box.id).sort((a, b) => numeric(a.id, b.id));
@@ -415,7 +429,7 @@ function buildEquipment(st, def, err) {
             if (done.has(s.id)) continue;
             const sk = coupled.find(x => x.includes(s.id)) || [s.id];
             sk.forEach(x => done.add(x));
-            eq.pointLevers.push({ id: sk.join('/'), switches: sk });
+            eq.pointLevers.push({ id: sk.join('/'), switches: sk, mechanical: sk.some(v => st.switches.get(v).mechanical) });
         }
 
         // track locks: one per two positions, in sets per line track. A position is one combination of this box's
@@ -472,12 +486,20 @@ function buildEquipment(st, def, err) {
         if (side === 'S') eq.callingOn.reverse();
         // shunt levers: main signals valid for shunting too (red plate; without "platnost" the exit signals), shunting
         // signals (blue plate)
-        const shunt = [];
+        const shunt = [], bigShunt = [];
         const red = new Set(routes.filter(r => r.type === 'EXIT' && !st.signals.get(r.from).validity).map(r => r.from));
         for (const s of st.signals.values()) if (s.box === box.id && s.validity === 'oba') red.add(s.id);
         for (const nid of [...red].sort(natural)) shunt.push({ signal: nid, colour: 'cerveny' });
-        for (const id of [...st.shuntSignals.values()].filter(s => s.box === box.id).map(s => s.id).sort(natural)) shunt.push({ signal: id, colour: 'modry' });
+        for (const id of [...st.shuntSignals.values()].filter(s => s.box === box.id).map(s => s.id).sort(natural)) (st.shuntSignals.get(id).mechanical ? bigShunt : shunt).push({ signal: id, colour: 'modry' });
         for (let i = 0; i < shunt.length; i += 2) eq.shuntLevers.push({ id: 'P' + (i / 2 + 1), a: shunt[i], b: shunt[i + 1] || null });
+        // a mechanical shunting signal has its own lever, then the big levers of the switches
+        for (const s of bigShunt) {
+            eq.shuntLevers.push({ id: 'P' + (eq.shuntLevers.length + 1), a: s, b: null, mechanical: true });
+            mechanical('SHUNT', s.signal);
+        }
+        for (const k of eq.pointLevers) if (k.mechanical) mechanical('POINT', k.id);
+        // the instrument stands on the iron lever frame instead of the wooden base
+        eq.leverFrame = eq.mechanicalLevers.length > 0 || (eq.pointLeversBelow && eq.pointLevers.some(k => !k.mechanical));
         for (const c of st.crossings.values()) if (c.box === box.id) eq.crossings.push(c.id);
         for (const g of eq.groups) {
             if (![...eq.blocks.values()].some(b => (b.kind === 'ENTRY' || b.kind === 'EXIT') && b.group === g.id)) continue;

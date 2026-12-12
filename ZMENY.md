@@ -1,5 +1,19 @@
 # ORMS Layout Generator – změny
 
+## 12. 12. 2026 – mechanické výhybky a návěstidla (stavěcí páky)
+
+- Režim SignalCraft: u výhybky, hlavního i seřaďovacího návěstidla zaškrtávátko **Mechanická / Mechanické** (záložky
+  Výhybky a Návěstidla, panel Buňka; tlačítka pro všechny najednou). Ve hře má prvek na stavědle místo kličky velkou
+  stavěcí páku a přístroj stojí místo dřevěné skříně na černém litinovém rámu. Spřažené výhybky mají jednu páku,
+  přepínají se spolu. Nastavení `prvky[název].mechanicke`, v souboru stanice `"mechanicka": true` u výhybky,
+  `"mechanicke": true` u návěstidla.
+- Záložka Stavědla: **Výměnové kličky** nahoře na pravítkové skříni, nebo dole pod ní ve skříňkách s kontrolkami
+  (`stavedla[id].vymenoveKlicky` = `"dole"`, v souboru stanice stejně).
+- Záložka Přístroje ukáže stavěcí páky zleva jako ve hře a u kliček jen ty, které na přístroji zůstanou.
+- res/emzz-model.js jako SignalCraft (stavěcí páky, rám). Otevření stanice nastavení obnoví.
+- Stanice bez mechanických prvků má soubor beze změny. SignalCraft starší než tahle změna nové údaje přeskočí
+  (postaví kličky).
+
 ## 9. 12. 2026 – odjezdové návěstidlo ve zhlaví
 
 - Odjezdové návěstidlo, které stojí ve zhlaví za výhybkou své koleje (např. S1 za výhybkou 8, za ní koleje 1 a 2), má
