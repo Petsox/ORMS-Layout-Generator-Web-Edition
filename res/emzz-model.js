@@ -61,10 +61,26 @@ export function buildModel(def) {
         if (parts.length > 1) mainOf.set(t.id, (parts.find(x => x.id === 'k' + t.number) || parts[0]).id);
     }
     st.mainTrack = id => mainOf.get(id) || id;
+    /** the signal of the route shows a limited speed: a switch behind it (up to the next main signal) leads to the diverging track (Station.signalSpeed) */
+    st.limitedSpeed = r => {
+        const sig = st.signals.get(r.from), tracks = [sig.track, ...r.segments.map(s => s.track)];
+        const end = r.passed.length ? tracks.lastIndexOf(st.signals.get(r.passed[0]).track) : tracks.length - 1;
+        return [...r.switches].some(([id, pos]) => {
+            if (pos !== '-') return false;
+            const s = st.switches.get(id);
+            if (s.speed >= (def.rychlost || 100)) return false;
+            for (let i = 0; i < end; i++) {
+                const a = tracks[i], b = tracks[i + 1];
+                if ((a === s.point && b === s.reverse) || (a === s.reverse && b === s.point)) return true;
+            }
+            return false;
+        });
+    };
     const endsIn = (tid, nid) => { const t = st.tracks.get(tid); return !!t && (t.from === nid || t.to === nid); };
     for (const s of def.stavedla || []) {
         if (s.vymenoveKlicky && !['stul', 'dole'].includes(s.vymenoveKlicky)) err.push(`stavědlo ${s.id}: "vymenoveKlicky" musí být "stul" nebo "dole"`);
-        st.boxes.set(s.id, { id: s.id, name: s.nazev || s.id, indicators: s.kontrolkyIK, pointLeversBelow: s.vymenoveKlicky === 'dole' });
+        st.boxes.set(s.id, { id: s.id, name: s.nazev || s.id, indicators: s.kontrolkyIK, pointLeversBelow: s.vymenoveKlicky === 'dole', trackLocksNear: s.kolejoveZaverniky === 'u hradel' });
+        if (s.kolejoveZaverniky && !['vpravo', 'u hradel'].includes(s.kolejoveZaverniky)) err.push(`stavědlo ${s.id}: "kolejoveZaverniky" musí být "vpravo" nebo "u hradel"`);
     }
     for (const v of def.vyhybky || []) {
         const n = st.nodes.get(v.uzel);
@@ -72,7 +88,9 @@ export function buildModel(def) {
         for (const [leg, tid] of [['hrot', v.hrot], ['plus', v.plus], ['minus', v.minus]]) if (!endsIn(tid, n.id)) err.push(`výhybka ${v.id}: kolej "${tid}" (${leg}) nekončí v uzlu ${n.id}`);
         if (!st.boxes.has(v.stavedlo)) err.push(`výhybka ${v.id}: neznámé stavědlo ${v.stavedlo}`);
         n.switchId = v.id;
-        st.switches.set(v.id, { id: v.id, node: n.id, point: v.hrot, normal: v.plus, reverse: v.minus, box: v.stavedlo, speed: v.rychlost || 40, mechanical: !!v.mechanicka });
+        st.switches.set(v.id, { id: v.id, node: n.id, point: v.hrot, normal: v.plus, reverse: v.minus, box: v.stavedlo, speed: v.rychlost || 40, mechanical: !!v.mechanicka, pointLock: v.zavornik ?? null });
+        if (v.zavornik != null && !['oba', '+', '-'].includes(v.zavornik)) err.push(`výhybka ${v.id}: "zavornik" je "oba", "+" nebo "-"`);
+        if (v.zavornik != null && !v.mechanicka) err.push(`výhybka ${v.id}: závorník může mít jen mechanická výhybka ("mechanicka")`);
     }
     for (const t of def.trate || []) {
         const n = st.nodes.get(t.uzel);
@@ -97,6 +115,9 @@ export function buildModel(def) {
         s.inserted = s.kind ? s.kind === 'vlozene' : /^(VS|VL)/.test(n.id);
         s.validity = n.platnost || null;
         s.mechanical = !!n.mechanicke;
+        s.twoArms = n.ramena === 2;
+        if (n.ramena != null && ![1, 2].includes(n.ramena)) err.push(`návěstidlo ${n.id}: "ramena" mechanického návěstidla je 1 nebo 2`);
+        if (s.twoArms && !s.mechanical) err.push(`návěstidlo ${n.id}: "ramena" má jen mechanické návěstidlo ("mechanicke")`);
         if (n.platnost && !['vlak', 'oba'].includes(n.platnost)) err.push(`návěstidlo ${n.id}: "platnost" musí být "vlak" nebo "oba" (návěstidlo jen pro posun patří do "posunova")`);
         st.signals.set(n.id, s);
         st.signalIndex.set(n.uzel + '|' + n.kolej, n.id);
@@ -354,10 +375,11 @@ function buildEquipment(st, def, err) {
             box: box.id, name: box.name, blocks: new Map(), rowDK: [], rowBox: [], signalLevers: [], pointLevers: [], tracks: [], trackLocks: new Map(),
             lockSets: [], routeLock: new Map(), groups: st.groups.get(box.id) || [], callingOn: [], shuntLevers: [], crossings: [], relays: [],
             consentRow: [],
-            // big levers of the lever frame (stavěcí páky) from the left, {kind: 'SIGNAL' | 'SHUNT' | 'POINT', name}
-            mechanicalLevers: [], pointLeversBelow: box.pointLeversBelow,
+            // big levers of the lever frame (stavěcí páky) from the left, {kind: 'SIGNAL' | 'SHUNT' | 'POINT' | 'LOCK', name,
+            // arms}; arms 1, 2 = the left and the right lever of the double lever of a two-arm signal
+            mechanicalLevers: [], pointLeversBelow: box.pointLeversBelow, trackLocksNear: box.trackLocksNear,
         };
-        const mechanical = (kind, name) => { if (!eq.mechanicalLevers.some(m => m.kind === kind && m.name === name)) eq.mechanicalLevers.push({ kind, name }); };
+        const mechanical = (kind, name, arms = 0) => { if (!eq.mechanicalLevers.some(m => m.kind === kind && m.name === name && m.arms === arms)) eq.mechanicalLevers.push({ kind, name, arms }); };
         const entrySignals = [...new Set(routes.filter(r => r.type === 'ENTRY').map(r => r.from))].sort();
         let side = null;
         for (const nid of entrySignals) for (const l of st.lines.values()) if (l.track === st.signals.get(nid).track) side = l.side;
@@ -419,7 +441,7 @@ function buildEquipment(st, def, err) {
         for (const k of eq.signalLevers) {
             k.deskA = signalsOf(k.a).some(nid => !st.signals.get(nid).mechanical);
             k.deskB = signalsOf(k.b).some(nid => !st.signals.get(nid).mechanical);
-            for (const nid of [...signalsOf(k.a), ...signalsOf(k.b)]) if (st.signals.get(nid).mechanical) mechanical('SIGNAL', nid);
+            for (const nid of [...signalsOf(k.a), ...signalsOf(k.b)]) if (st.signals.get(nid).mechanical) for (const arms of st.signals.get(nid).twoArms ? [1, 2] : [0]) mechanical('SIGNAL', nid, arms);
         }
 
         // point levers
@@ -429,7 +451,11 @@ function buildEquipment(st, def, err) {
             if (done.has(s.id)) continue;
             const sk = coupled.find(x => x.includes(s.id)) || [s.id];
             sk.forEach(x => done.add(x));
-            eq.pointLevers.push({ id: sk.join('/'), switches: sk, mechanical: sk.some(v => st.switches.get(v).mechanical) });
+            const locked = sk.filter(v => st.switches.get(v).pointLock);
+            eq.pointLevers.push({
+                id: sk.join('/'), switches: sk, mechanical: sk.some(v => st.switches.get(v).mechanical), locked,
+                lockName: locked.length ? 'Z' + locked.map(v => v.replace(/^[^0-9]+/, '') || v).join('/') : null,
+            });
         }
 
         // track locks: one per two positions, in sets per line track. A position is one combination of this box's
@@ -497,7 +523,17 @@ function buildEquipment(st, def, err) {
             eq.shuntLevers.push({ id: 'P' + (eq.shuntLevers.length + 1), a: s, b: null, mechanical: true });
             mechanical('SHUNT', s.signal);
         }
-        for (const k of eq.pointLevers) if (k.mechanical) mechanical('POINT', k.id);
+        for (const k of eq.pointLevers) {
+            if (!k.mechanical) continue;
+            mechanical('POINT', k.id);
+            if (k.lockName) mechanical('LOCK', k.lockName);
+        }
+        // levers of the point locks (závorníky) every position of a track lock needs thrown over
+        for (const kz of eq.trackLocks.values()) for (const p of kz.positions) {
+            if (!p) continue;
+            const pos = st.routes.get(p.routes[0]).allPositions();
+            p.pointLocks = eq.pointLevers.filter(k => k.locked.some(v => pos.has(v) && ['oba', pos.get(v)].includes(st.switches.get(v).pointLock))).map(k => k.lockName);
+        }
         // the instrument stands on the iron lever frame instead of the wooden base
         eq.leverFrame = eq.mechanicalLevers.length > 0 || (eq.pointLeversBelow && eq.pointLevers.some(k => !k.mechanical));
         for (const c of st.crossings.values()) if (c.box === box.id) eq.crossings.push(c.id);

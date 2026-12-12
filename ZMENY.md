@@ -1,5 +1,24 @@
 # ORMS Layout Generator – změny
 
+## 13. 12. 2026 – dvojitá páka dvouramenného návěstidla
+
+- Režim SignalCraft: u mechanického hlavního návěstidla volba páky **auto / jednoduchá / dvojitá** (záložka Návěstidla,
+  panel Buňka). Dvojitá páka (typ 5015, SŽ Z1 čl. 6.1.5.6) má levou páku pro jedno rameno (cesty bez omezení rychlosti) a
+  pravou pro obě (cesty se sníženou rychlostí). Auto ji dá návěstidlu, od kterého vedou cesty obojího druhu.
+  Nastavení `prvky[název].ramena` (1 / 2), v souboru stanice `"ramena": 2` (stejně jako StavedloSim).
+- Záložka Přístroje ukáže obě páky (L a L 40); res/emzz-model.js jako SignalCraft; otevření stanice volbu obnoví.
+
+## 12. 12. 2026 – závorníky, kolejové závěrníky u hradlové skříně
+
+- Režim SignalCraft, záložka Výhybky a panel Buňka: u mechanické výhybky **Závorník** (auto / v obou polohách / jen v + /
+  jen v − / ne). Auto podle SŽ Z1 čl. 4.18.1.5 a T100 čl. 2.1.1.3: výhybka 1:12 a štíhlejší (60 km/h a víc do odbočky)
+  pojížděná proti hrotu nebo odvratná; když ji uživatel vypne, upozorní. Nastavení `prvky[název].zavornik`, v souboru
+  stanice `"zavornik": "oba" | "+" | "-"` (stejně jako StavedloSim).
+- Záložka Stavědla: **Kolejové závěrníky** úplně vpravo, nebo u hradlové skříně (užší přístroj);
+  `stavedla[id].kolejoveZaverniky` = `"u hradel"`, v souboru stanice stejně.
+- Záložka Přístroje ukáže páky závorníků (Z4, Z4/6) a v tabulkách kolejových závěrníků, které mají být přeložené.
+- res/emzz-model.js jako SignalCraft; otevření stanice obojí obnoví.
+
 ## 12. 12. 2026 – mechanické výhybky a návěstidla (stavěcí páky)
 
 - Režim SignalCraft: u výhybky, hlavního i seřaďovacího návěstidla zaškrtávátko **Mechanická / Mechanické** (záložky

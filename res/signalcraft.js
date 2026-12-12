@@ -50,6 +50,25 @@ const at = (x, y) => `[sloupec ${x + 1}, řádek ${y + 1}]`;
  * @param {{name?: string, id?: string, sc?: object}} options  sc = SignalCraft settings of the layout (see scDefaults)
  * @returns {{station: object|null, errors: string[], warnings: string[], assignment: object, info: object, model: object|null}}
  */
+/**
+ * Switches whose mechanical point machine must have a point lock (mechanický závorník) whatever the speed, SŽ Z1
+ * čl. 4.18.1.5 / T100 čl. 2.1.1.3: slender ones (1:12 and more, i.e. 60 km/h and more through the diverging track) that
+ * trains pass facing the points or that are flank protection. The wire longer than 250 m is not known here.
+ */
+function pointLockRequired(st) {
+    const out = new Set();
+    for (const r of st.routes.values()) {
+        for (const id of r.flank.keys()) if (st.switches.get(id).speed >= 60) out.add(id);
+        const tracks = [...r.approach, ...r.segments].map(s => s.track);
+        for (const [id, pos] of r.switches) {
+            const s = st.switches.get(id);
+            const a = tracks.indexOf(s.point), b = tracks.indexOf(pos === '+' ? s.normal : s.reverse);
+            if (s.speed >= 60 && a >= 0 && b > a) out.add(id);
+        }
+    }
+    return out;
+}
+
 export function convertToStation(grid, options = {}) {
     const errors = [], warnings = [];
     const cells = new Map();   // key -> track cell
@@ -223,6 +242,7 @@ export function convertToStation(grid, options = {}) {
         if (boxCfg(b.id).nazev) b.name = boxCfg(b.id).nazev;
         if (boxCfg(b.id).kontrolkyIK) b.indicators = boxCfg(b.id).kontrolkyIK;
         b.pointLevers = boxCfg(b.id).vymenoveKlicky === 'dole' ? 'dole' : 'stul';
+        b.trackLocks = boxCfg(b.id).kolejoveZaverniky === 'u hradel' ? 'u hradel' : 'vpravo';
     }
     // lines: name of the neighbouring station and the texts of the plates from the settings
     for (const t of lines) {
@@ -712,7 +732,7 @@ export function convertToStation(grid, options = {}) {
     function autoValidity(c) { return c.look === 'shunt' ? 'posun' : c.sigKind === 'vjezdove' || c.sigKind === 'vnitrni' ? 'vlak' : 'oba'; }
     function validity(c) { const v = cfg(c.name).platnost; return v === 'vlak' || v === 'oba' ? v : c.look === 'shunt' ? 'oba' : autoValidity(c); }
     const info = {
-        boxes: boxes.map(b => ({ id: b.id, name: b.name, autoName: b.autoName, indicators: b.indicators || 'pristroj', pointLevers: b.pointLevers })),
+        boxes: boxes.map(b => ({ id: b.id, name: b.name, autoName: b.autoName, indicators: b.indicators || 'pristroj', pointLevers: b.pointLevers, trackLocks: b.trackLocks })),
         signals: mains.map(c => ({
             name: c.name, x: c.x, y: c.y, box: c.box, autoBox: c.autoBox, kind: c.sigKind, autoKind: c.autoKind,
             behind: (c.behind || []).map(b => ({ number: labelNumbers.get(b.edge), by: b.by })),
@@ -768,7 +788,7 @@ export function convertToStation(grid, options = {}) {
         popis: 'Export z ORMS Layout Generatoru pro SignalCraft',
         zz: 'EMZZ',
         meritko: METRES_PER_CELL,
-        stavedla: boxes.map(s => ({ id: s.id, nazev: s.name, ...(s.indicators ? { kontrolkyIK: s.indicators } : {}), ...(s.pointLevers === 'dole' ? { vymenoveKlicky: 'dole' } : {}) })),
+        stavedla: boxes.map(s => ({ id: s.id, nazev: s.name, ...(s.indicators ? { kontrolkyIK: s.indicators } : {}), ...(s.pointLevers === 'dole' ? { vymenoveKlicky: 'dole' } : {}), ...(s.trackLocks === 'u hradel' ? { kolejoveZaverniky: 'u hradel' } : {}) })),
         vyhybkarskeOkruhy: [boxes.map(s => s.id)],
         uzly: nodeIds,
         koleje: edges.map(e => {
@@ -782,7 +802,7 @@ export function convertToStation(grid, options = {}) {
             id: c.name, uzel: nodes.get(key(c.x, c.y)),
             hrot: edgeAt(c, c.point).id, plus: edgeAt(c, c.normal).id, minus: edgeAt(c, c.reverse).id,
             stavedlo: c.box, ...(c.inverted ? { invertovana: true } : {}), ...(cfg(c.name).rychlost ? { rychlost: +cfg(c.name).rychlost } : {}),
-            ...(cfg(c.name).mechanicke ? { mechanicka: true } : {}),
+            ...(cfg(c.name).mechanicke ? { mechanicka: true, ...(['oba', '+', '-'].includes(cfg(c.name).zavornik) ? { zavornik: cfg(c.name).zavornik } : {}) } : {}),
         })),
         sprazene: coupled,
         trate: lines.map(t => {
@@ -820,7 +840,28 @@ export function convertToStation(grid, options = {}) {
     }
 
     // ---------- 14. the station loaded as SignalCraft loads it ----------
-    const model = buildModel(station);
+    let model = buildModel(station);
+    if (model.st) {
+        // point locks (závorníky) of the mechanical switches: where the regulation asks for one, unless set otherwise
+        const required = pointLockRequired(model.st);
+        let added = false;
+        for (const v of station.vyhybky) {
+            const s = info.switches.find(x => x.name === v.id), own = cfg(v.id).zavornik;
+            s.lockAuto = required.has(v.id);
+            if (v.mechanicka && s.lockAuto && !own) { v.zavornik = 'oba'; added = true; }
+            s.lock = v.zavornik || null;
+            if (v.mechanicka && s.lockAuto && own === 'ne') warnings.push(`${at(s.x, s.y)} výhybka ${v.id} (${v.rychlost} km/h do odbočky, štíhlá výhybka 1:12 a více) s mechanickým přestavníkem je pojížděná proti hrotu nebo odvratná a měla by mít závorník (SŽ Z1 čl. 4.18.1.5)`);
+        }
+        // double levers: a mechanical signal with routes both without and with a limited speed has two independent arms
+        for (const n of station.navestidla) {
+            const s = info.signals.find(x => x.name === n.id), own = +cfg(n.id).ramena || 0;
+            const limited = new Set([...model.st.routes.values()].filter(r => r.from === n.id).map(model.st.limitedSpeed));
+            s.armsAuto = limited.size === 2 ? 2 : 1;
+            s.arms = n.mechanicke ? own || s.armsAuto : 1;
+            if (s.arms === 2) { n.ramena = 2; added = true; }
+        }
+        if (added) model = buildModel(station);
+    }
     if (model.errors.length) {
         for (const m of model.errors) errors.push('SignalCraft: ' + m);
         return { station: null, errors, warnings, assignment, info, model };

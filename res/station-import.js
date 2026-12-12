@@ -259,6 +259,7 @@ export function stationToLayout(def) {
         if (b.nazev && (!m || b.nazev !== 'Stavědlo ' + m[1])) o.nazev = b.nazev;
         if (b.kontrolkyIK) o.kontrolkyIK = b.kontrolkyIK;
         if (b.vymenoveKlicky === 'dole') o.vymenoveKlicky = 'dole';
+        if (b.kolejoveZaverniky === 'u hradel') o.kolejoveZaverniky = 'u hradel';
         if (ordered) o.poradi = i + 1;
         if (Object.keys(o).length) { sc.stavedla = sc.stavedla || {}; sc.stavedla[b.id] = o; }
     });
@@ -273,6 +274,17 @@ export function stationToLayout(def) {
     const mainById = new Map(mains.map(s => [s.id, s])), shuntById = new Map(shunts.map(s => [s.id, s]));
     const numberOf = new Map([...tracks.values()].map(t => [t.id, String(t.cislo ?? t.oznaceni ?? t.id)]));
     const pairKey = p => [...p].sort(natural).join('/');
+    // double levers and point locks: only where the station differs from what the export sets by itself
+    const autoLevers = (info, set) => {
+        for (const s of info.signals) {
+            const w = mainById.get(s.name);
+            if (w && w.mechanicke && s.arms !== undefined && s.arms !== (w.ramena || 1)) set(s.name, 'ramena', w.ramena || 1);
+        }
+        for (const s of info.switches) {
+            const w = want.get(s.name);
+            if (w && w.mechanicka && s.lock !== undefined && (s.lock || null) !== (w.zavornik || null)) set(s.name, 'zavornik', w.zavornik || 'ne');
+        }
+    };
     for (let pass = 0; pass < 4; pass++) {
         const info = run().info;
         let changed = false;
@@ -298,6 +310,7 @@ export function stationToLayout(def) {
                 if (zs.length === 1 && zs[0] !== s.start) set(s.name, 'koleje', zs);
             }
         }
+        autoLevers(info, set);
         for (const e of [...info.signals, ...info.shunts, ...info.switches, ...info.crossings]) {
             const w = want.get(e.name);
             if (w && w.stavedlo && e.box !== w.stavedlo) set(e.name, 'stavedlo', w.stavedlo);
@@ -345,6 +358,8 @@ export function stationToLayout(def) {
         if (extra.length) notes.push(`cesta ${r.od} → ${r.na}: v kolejišti míjí ${extra.join(', ')}, ve stanici ne`);
     }
     if (Object.keys(cesty).length) sc.cesty = cesty;
+    // the export decides about them by the routes: once more with the routes of the station
+    autoLevers(run().info, setEl);
 
     // ---------- check: the export of the restored layout against the station ----------
     const res = run();
@@ -354,7 +369,7 @@ export function stationToLayout(def) {
         const st = res.station;
         // fields missing in the station (older exports: no kind or validity of signals) are not compared, except those
         // whose absence means the default (speed 40, not inverted, no short name)
-        const DEFAULTED = ['rychlost', 'invertovana', 'zkratka', 'mechanicka', 'mechanicke', 'vymenoveKlicky'];
+        const DEFAULTED = ['rychlost', 'invertovana', 'zkratka', 'mechanicka', 'mechanicke', 'ramena', 'zavornik', 'vymenoveKlicky', 'kolejoveZaverniky'];
         const cmp = (what, a, b, fields) => {
             const byId = new Map(list(b).map(x => [x.id, x]));
             const norm = v => JSON.stringify(Array.isArray(v) ? [...v].sort() : v ?? null);
@@ -366,10 +381,10 @@ export function stationToLayout(def) {
             }
             for (const id of byId.keys()) notes.push(`${what} ${id} navíc oproti stanici`);
         };
-        cmp('návěstidlo', mains, st.navestidla, ['druh', 'platnost', 'stavedlo', 'typ', 'mechanicke']);
+        cmp('návěstidlo', mains, st.navestidla, ['druh', 'platnost', 'stavedlo', 'typ', 'mechanicke', 'ramena']);
         cmp('seřaďovací návěstidlo', shunts, st.posunova, ['stavedlo', 'druh', 'koleje', 'mechanicke']);
-        cmp('výhybka', switches, st.vyhybky, ['stavedlo', 'rychlost', 'invertovana', 'mechanicka']);
-        cmp('stavědlo', boxes.filter(b => st.stavedla.some(x => x.id === b.id)), st.stavedla, ['vymenoveKlicky']);
+        cmp('výhybka', switches, st.vyhybky, ['stavedlo', 'rychlost', 'invertovana', 'mechanicka', 'zavornik']);
+        cmp('stavědlo', boxes.filter(b => st.stavedla.some(x => x.id === b.id)), st.stavedla, ['vymenoveKlicky', 'kolejoveZaverniky']);
         cmp('přejezd', def.prejezdy, st.prejezdy, ['stavedlo']);
         cmp('předvěst', def.predvesti, st.predvesti, ['patri', 'stavedlo']);
         cmp('trať', def.trate, st.trate, ['nazev', 'od', 'do', 'zkratka']);
