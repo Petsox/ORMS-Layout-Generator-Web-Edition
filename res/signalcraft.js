@@ -222,6 +222,7 @@ export function convertToStation(grid, options = {}) {
         b.autoName = b.name;
         if (boxCfg(b.id).nazev) b.name = boxCfg(b.id).nazev;
         if (boxCfg(b.id).kontrolkyIK) b.indicators = boxCfg(b.id).kontrolkyIK;
+        b.pointLevers = boxCfg(b.id).vymenoveKlicky === 'dole' ? 'dole' : 'stul';
     }
     // lines: name of the neighbouring station and the texts of the plates from the settings
     for (const t of lines) {
@@ -682,7 +683,7 @@ export function convertToStation(grid, options = {}) {
     function autoValidity(c) { return c.look === 'shunt' ? 'posun' : c.sigKind === 'vjezdove' || c.sigKind === 'vnitrni' ? 'vlak' : 'oba'; }
     function validity(c) { const v = cfg(c.name).platnost; return v === 'vlak' || v === 'oba' ? v : c.look === 'shunt' ? 'oba' : autoValidity(c); }
     const info = {
-        boxes: boxes.map(b => ({ id: b.id, name: b.name, autoName: b.autoName, indicators: b.indicators || 'pristroj' })),
+        boxes: boxes.map(b => ({ id: b.id, name: b.name, autoName: b.autoName, indicators: b.indicators || 'pristroj', pointLevers: b.pointLevers })),
         signals: mains.map(c => ({
             name: c.name, x: c.x, y: c.y, box: c.box, autoBox: c.autoBox, kind: c.sigKind, autoKind: c.autoKind,
             behind: (c.behind || []).map(b => ({ number: labelNumbers.get(b.edge), by: b.by })),
@@ -735,7 +736,7 @@ export function convertToStation(grid, options = {}) {
         popis: 'Export z ORMS Layout Generatoru pro SignalCraft',
         zz: 'EMZZ',
         meritko: METRES_PER_CELL,
-        stavedla: boxes.map(s => ({ id: s.id, nazev: s.name, ...(s.indicators ? { kontrolkyIK: s.indicators } : {}) })),
+        stavedla: boxes.map(s => ({ id: s.id, nazev: s.name, ...(s.indicators ? { kontrolkyIK: s.indicators } : {}), ...(s.pointLevers === 'dole' ? { vymenoveKlicky: 'dole' } : {}) })),
         vyhybkarskeOkruhy: [boxes.map(s => s.id)],
         uzly: nodeIds,
         koleje: edges.map(e => {
@@ -749,6 +750,7 @@ export function convertToStation(grid, options = {}) {
             id: c.name, uzel: nodes.get(key(c.x, c.y)),
             hrot: edgeAt(c, c.point).id, plus: edgeAt(c, c.normal).id, minus: edgeAt(c, c.reverse).id,
             stavedlo: c.box, ...(c.inverted ? { invertovana: true } : {}), ...(cfg(c.name).rychlost ? { rychlost: +cfg(c.name).rychlost } : {}),
+            ...(cfg(c.name).mechanicke ? { mechanicka: true } : {}),
         })),
         sprazene: coupled,
         trate: lines.map(t => {
@@ -770,7 +772,7 @@ export function convertToStation(grid, options = {}) {
         ...(ra ? { reliefDK: { od: [ra.x1, ra.y1], do: [ra.x2, ra.y2] } } : {}),
     };
     for (const c of signals.filter(c => c.track)) {
-        const rec = { id: c.name, uzel: nodes.get(key(c.x, c.y)), kolej: c.track.id, stavedlo: c.box };
+        const rec = { id: c.name, uzel: nodes.get(key(c.x, c.y)), kolej: c.track.id, stavedlo: c.box, ...(cfg(c.name).mechanicke ? { mechanicke: true } : {}) };
         if (c.kind === 'main') station.navestidla.push({ ...rec, typ: c.entry ? 'vjezdove' : 'odjezdove', druh: c.sigKind, platnost: validity(c) });
         // a group shunting signal lists the main tracks it is valid for (SignalCraft does not use them yet)
         else if (c.kind === 'shunt') station.posunova.push({ ...rec, druh: c.sigKind, ...(c.sigKind === 'skupinove' ? { koleje: c.groupStarts.map(b => b.edge.id) } : {}) });
