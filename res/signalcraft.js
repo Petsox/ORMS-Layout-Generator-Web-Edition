@@ -710,6 +710,12 @@ export function convertToStation(grid, options = {}) {
         const e = edgeAt(a, diverging(a));
         const b = e && other(e, a);
         if (!b || b.type !== 'switch' || b === a || !diverging(b) || edgeAt(b, diverging(b)) !== e || a.name > b.name) continue;
+        // not a crossover: the branch is a numbered track (a track of a passing loop between its two switches), or the two
+        // switches are joined by their other branches too (both ends of a loop)
+        if (trackNumbers.has(e) || labelNumbers.has(e)) continue;
+        const straight = c => [c.normal, c.reverse].find(x => x !== diverging(c));
+        const f = edgeAt(a, straight(a));
+        if (f && other(f, a) === b) continue;
         coupledAuto.push([a.name, b.name]);
     }
     // the settings may add couplings and drop the automatic ones
