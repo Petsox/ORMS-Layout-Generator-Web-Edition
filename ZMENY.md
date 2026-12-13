@@ -1,5 +1,17 @@
 # ORMS Layout Generator – změny
 
+## 13. 12. 2026 – ústřední stavědlo
+
+- Režim SignalCraft, záložka Stavědla: přepínač **Ústřední stavědlo**. Celou stanici obsluhuje výpravčí z jednoho přístroje
+  (blok EMZZ – ústřední stavědlo, jako Milevsko), popisky `L ST1` … se neberou. Nastavení `stanice.ustredni`, v souboru
+  stanice `"ustredni": true` u jediného stavědla (id `US`).
+- Záložka Přístroje ukáže závěry výměn, závěrníky s vlastní polohou pro každou cestu a postup obsluhy; skupinu v DK,
+  posuvné knoflíky ani zarážky ústřední stavědlo nemá. Otevření stanice nastavení obnoví.
+- Oblast reliéfu platí i pro nové reliéfy nad přístroji stavědel a nad ústředním stavědlem.
+- Opraveno: spřažené výhybky s různými závorníky (např. jedna v obou polohách, druhá jen v +) měly v tabulce závěrníku páku
+  závorníku i v poloze, ve které ji nejde přeložit, a cesta nešla postavit. Stejně opraveno v SignalCraftu.
+- res/emzz-model.js jako SignalCraft.
+
 ## 13. 12. 2026 – dvojitá páka dvouramenného návěstidla
 
 - Režim SignalCraft: u mechanického hlavního návěstidla volba páky **auto / jednoduchá / dvojitá** (záložka Návěstidla,

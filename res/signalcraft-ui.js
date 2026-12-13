@@ -120,7 +120,7 @@ export function initSignalCraft(env) {
     /** the frame of the relief area in the grid, in the SignalCraft mode only */
     function showArea() {
         const a = reliefArea(sc);
-        env.setArea && env.setArea(active && a ? { ...a, label: 'Reliéf v DK' } : null);
+        env.setArea && env.setArea(active && a ? { ...a, label: 'Reliéf' } : null);
     }
     function boxIndex(id) { return res && res.info ? res.info.boxes.findIndex(b => b.id === id) : -1; }
 
@@ -235,10 +235,10 @@ export function initSignalCraft(env) {
             const r = env.selection();
             if (r.x1 === r.x2 || r.y1 === r.y2) { env.toast('Nejdřív v mřížce tažením myší označte obdélník kolem části kolejiště, která má být na reliéfu', { error: true }); return; }
             change(s => { s.reliefDK = { x1: r.x1, y1: r.y1, x2: r.x2, y2: r.y2 }; });
-            env.toast(`Reliéf v DK: sloupce ${r.x1}–${r.x2}, řádky ${r.y1}–${r.y2}`);
+            env.toast(`Reliéf: sloupce ${r.x1}–${r.x2}, řádky ${r.y1}–${r.y2}`);
             return;
         }
-        if (e.target.closest('#scReliefAll')) { change(s => { delete s.reliefDK; }); env.toast('Reliéf v DK: celé kolejiště'); return; }
+        if (e.target.closest('#scReliefAll')) { change(s => { delete s.reliefDK; }); env.toast('Reliéf: celé kolejiště'); return; }
         if (e.target.closest('#scReliefShow')) { const a = reliefArea(sc); if (a) env.selectArea(a); return; }
         if (e.target.closest('#scAddCouple')) {
             const a = $('#scNewCa').value, b = $('#scNewCb').value;
@@ -337,7 +337,7 @@ export function initSignalCraft(env) {
         const i = res.info;
         let h = '';
         if (res.errors.length) h += '<div class="banner error">Stanice má chyby, SignalCraft by ji nenačetl. Opravte je v kolejišti nebo v nastavení.</div>';
-        else h += '<div class="banner ok">✓ Stanice je v pořádku. <span class="muted">Stáhněte ji nebo zkopírujte (vpravo nahoře) a ve hře ji vložte klíčem do přístroje v DK.</span></div>';
+        else h += '<div class="banner ok">✓ Stanice je v pořádku. <span class="muted">Stáhněte ji nebo zkopírujte (vpravo nahoře) a ve hře ji vložte klíčem ' + (i.boxes.some(b => b.central) ? 'do bloku EMZZ – ústřední stavědlo' : 'do přístroje v DK') + '.</span></div>';
         const routes = res.model && res.model.st ? res.model.st.routes.size : 0;
         h += '<div class="sc-cisla">' + [
             [i.boxes.length, 'stavědlo', 'stavědla', 'stavědel'], [i.switches.length, 'výhybka', 'výhybky', 'výhybek'],
@@ -354,12 +354,29 @@ export function initSignalCraft(env) {
             <li><b>Návěstidla</b>: druh (vjezdové, odjezdové, skupinové …) a u skupinových koleje, pro které platí.</li>
             <li><b>Koleje a tratě</b>: dopravní koleje (spojovací kolej mezi zhlavími dopravní není) a texty na štítcích (od / do …).</li>
             <li><b>Cesty</b>: vypněte cesty, které nechcete, případně určete polohy výhybek.</li>
-            <li><b>Přístroje</b>: zkontrolujte hradla, kličky a závěrníky každého stavědla i v dopravní kanceláři.</li></ol></div>`;
+            <li><b>Přístroje</b>: zkontrolujte hradla, kličky a závěrníky ${i.boxes.some(b => b.central) ? 'ústředního stavědla' : 'každého stavědla i v dopravní kanceláři'}.</li></ol></div>`;
         return h;
+    }
+
+    /** the whole station operated from one central instrument, instead of signal boxes and a station office */
+    function centralCheck() {
+        return `<div class="sc-dev"><label class="chk"><input type="checkbox" ${path(['stanice', 'ustredni'])} data-default="false"${sc.stanice && sc.stanice.ustredni ? ' checked' : ''}> <b>Ústřední stavědlo</b></label>
+            <p class="sc-pozn">Celou stanici obsluhuje výpravčí sám z jednoho přístroje (jako Milevsko). Není přístroj v dopravní kanceláři, návěstní hradla ani zarážky, jen závěr výměn pro každou traťovou kolej: výpravčí ho uzavře induktorem a uvolní ho sám vlak, který přejede izolovanou kolejnici (Z1, příl. 3, čl. 113 a 122). Ve hře je to samostatný blok <b>EMZZ – ústřední stavědlo</b>.</p></div>`;
     }
 
     function stavedla() {
         const i = res.info, eq = res.model && res.model.st ? res.model.st.equipment : new Map();
+        const central = i.boxes.find(b => b.central);
+        if (central) {
+            const b = central, o = (sc.stavedla && sc.stavedla[b.id]) || {}, e = eq.get(b.id);
+            return centralCheck() + `<p class="sc-pozn">Popisky <b>L ST1</b>, <b>L ST2</b> v kolejišti teď nic neznamenají, všechny výhybky a návěstidla patří ústřednímu stavědlu. Trojstavné páky mají <b>mechanické výhybky</b> a závorníky v obou polohách (záložka Výhybky).</p>
+                <table class="sc-tab narrow"><thead><tr><th>Název na přístroji</th><th>Výměnové kličky</th><th class="num">Výhybek</th><th class="num">Návěstidel</th><th class="num">Závěrů výměn</th></tr></thead><tbody><tr>
+                <td><input type="text" ${path(['stavedla', b.id, 'nazev'])} data-default="${esc(b.autoName)}" value="${esc(o.nazev || '')}" placeholder="${esc(b.autoName)}"></td>
+                <td><select ${path(['stavedla', b.id, 'vymenoveKlicky'])} data-default="stul">
+                    <option value="stul"${b.pointLevers !== 'dole' ? ' selected' : ''}>nahoře na pravítkové skříni</option>
+                    <option value="dole"${b.pointLevers === 'dole' ? ' selected' : ''}>dole pod pravítkovou skříní</option></select></td>
+                <td class="num">${i.switches.length}</td><td class="num">${i.signals.length}</td><td class="num">${e ? e.rowBox.length : ''}</td></tr></tbody></table>`;
+        }
         const rows = i.boxes.map((b, n) => {
             const o = (sc.stavedla && sc.stavedla[b.id]) || {};
             const e = eq.get(b.id);
@@ -379,7 +396,7 @@ export function initSignalCraft(env) {
                 <td>${e ? (e.side === 'L' ? 'levé' : 'pravé') : ''}</td>
                 <td class="num">${cnt(i.switches)}</td><td class="num">${cnt(i.signals)}</td><td class="num">${e ? e.rowBox.length : ''}</td></tr>`;
         });
-        return `<p class="sc-pozn">Stavědla se berou z popisků <b>L ST1</b>, <b>L ST2</b> … v kolejišti. Pořadí určuje pořadí skupin v dopravní kanceláři (v rámci strany stanice). <b>Výměnové kličky dole</b> stojí ve skříňkách s kontrolkami polohy pod pravítkovou skříní a přístroj má místo dřevěné skříně černý litinový rám; týká se výhybek, které nejsou mechanické. <b>Kolejové závěrníky u hradlové skříně</b> přístroj zúží: stojí nad výměnovými kličkami nebo pákami, ne až za nimi. Obojí jde ve hře přepnout i přímo na přístroji.</p>
+        return centralCheck() + `<p class="sc-pozn">Stavědla se berou z popisků <b>L ST1</b>, <b>L ST2</b> … v kolejišti. Pořadí určuje pořadí skupin v dopravní kanceláři (v rámci strany stanice). <b>Výměnové kličky dole</b> stojí ve skříňkách s kontrolkami polohy pod pravítkovou skříní a přístroj má místo dřevěné skříně černý litinový rám; týká se výhybek, které nejsou mechanické. <b>Kolejové závěrníky u hradlové skříně</b> přístroj zúží: stojí nad výměnovými kličkami nebo pákami, ne až za nimi. Obojí jde ve hře přepnout i přímo na přístroji.</p>
             <table class="sc-tab"><thead><tr><th>Stavědlo</th><th>Název na přístroji</th><th>Pořadí</th><th>Kontrolky izolovaných kolejnic</th><th>Výměnové kličky</th><th>Kolejové závěrníky</th><th>Zhlaví</th><th class="num">Výhybek</th><th class="num">Návěstidel</th><th class="num">Hradel</th></tr></thead>
             <tbody>${rows.join('')}</tbody></table>`;
     }
@@ -511,26 +528,28 @@ export function initSignalCraft(env) {
                 const col = p => (p ? `<div class="n">${esc(p.number)}${p.type === 'ENTRY' ? ' od' : p.type === 'EXIT' ? ' do' : ''}</div><div class="m${p.minus.length || p.pointLocks.length ? '' : ' e'}">${esc([...p.minus, ...p.pointLocks].join(' ')) || '&nbsp;'}</div><div class="p${p.plus.length ? '' : ' e'}">${esc(p.plus.join(' ')) || '&nbsp;'}</div>` : '<div class="n">&nbsp;</div>');
                 return `<div class="sc-lock" title="kolejový závěrník ${k.number}"><div>${col(k.positions[0])}</div><div>${col(k.positions[1])}</div></div>`;
             }).join('')}</div></div>`).join('');
-            return `<div class="sc-dev"><h3>${boxDot(eq.box)}${esc(eq.name)} <span class="muted">(${esc(eq.box)}, ${eq.side === 'L' ? 'levé' : 'pravé'} zhlaví)</span></h3>
-                <div class="sc-lbl">Hradla na stavědle</div><div class="sc-plates">${eq.rowBox.map(id => plate(eq.blocks.get(id))).join('') || '<span class="muted">žádná</span>'}</div>
-                <div class="sc-lbl">Jeho skupina v dopravní kanceláři</div><div class="sc-plates">${eq.rowDK.map(id => plate(eq.blocks.get(id))).join('') || '<span class="muted">žádná</span>'}</div>
+            return `<div class="sc-dev"><h3>${boxDot(eq.box)}${esc(eq.name)} <span class="muted">(${esc(eq.box)}, ${eq.central ? 'celá stanice' : (eq.side === 'L' ? 'levé' : 'pravé') + ' zhlaví'})</span></h3>
+                <div class="sc-lbl">${eq.central ? 'Závěry výměn <span class="muted">(uzavře je výpravčí induktorem, uvolní je vlak)</span>' : 'Hradla na stavědle'}</div><div class="sc-plates">${eq.rowBox.map(id => plate(eq.blocks.get(id))).join('') || '<span class="muted">žádná</span>'}</div>
+                ${eq.central ? '' : `<div class="sc-lbl">Jeho skupina v dopravní kanceláři</div><div class="sc-plates">${eq.rowDK.map(id => plate(eq.blocks.get(id))).join('') || '<span class="muted">žádná</span>'}</div>`}
                 ${eq.leverFrame ? `<div class="sc-lbl">Stavěcí páky <span class="muted">(přístroj stojí na černém litinovém rámu místo dřevěné skříně)</span></div><div class="sc-levers">${big || '<span class="muted">žádné, jen výměnové kličky dole</span>'}</div>` : ''}
-                <div class="sc-lbl">Posuvné knoflíky a směrové závěrníky v DK</div><div>${groups || '<span class="muted">žádné</span>'}</div>
+                <div class="sc-lbl">${eq.central ? 'Traťové koleje a dopravní koleje' : 'Posuvné knoflíky a směrové závěrníky v DK'}</div><div>${groups || '<span class="muted">žádné</span>'}</div>
                 <div class="sc-cols">
                     <div><div class="sc-lbl">Návěstní kličky</div><ul class="sc-seznam">${signal || '<li class="muted">žádné</li>'}</ul>
                          <div class="sc-lbl">Posunové kličky</div><ul class="sc-seznam">${shunt || '<li class="muted">žádné</li>'}</ul></div>
                     <div><div class="sc-lbl">Výměnové kličky${eq.pointLeversBelow && deskPoints.length ? ' dole pod pravítkovou skříní' : ''}</div><div class="sc-levers">${deskPoints.map(k => `<span class="sc-pl">${esc(k.id)}</span>`).join('') || '<span class="muted">žádné</span>'}</div>
                          ${eq.crossings.length ? `<div class="sc-lbl">Přejezdy</div><div>${eq.crossings.map(c => `<span class="chip">${esc(c)}</span>`).join(' ')}</div>` : ''}
-                         ${eq.relays.length ? `<div class="sc-lbl">Izolované kolejnice (${eq.indicators === 'relief' ? 'na reliéfu' : 'krabička na poličce'})</div><div>${eq.relays.map(r => `<span class="chip">${esc(r.tracks.join(', '))} · ${esc(r.text)}</span>`).join(' ')}</div>` : ''}</div>
+                         ${eq.relays.length ? `<div class="sc-lbl">Izolované kolejnice (${eq.central ? 'uvolňují závěr výměn' : eq.indicators === 'relief' ? 'na reliéfu' : 'krabička na poličce'})</div><div>${eq.relays.map(r => `<span class="chip">${esc(r.tracks.join(', '))} · ${esc(r.text)}</span>`).join(' ')}</div>` : ''}</div>
                 </div>
                 <div class="sc-lbl">Kolejové závěrníky <span class="muted">(číslo koleje, výhybky v − a v +${eq.pointLevers.some(k => k.lockName) ? ', Z… = páka závorníku nahoře' : ''}${eq.trackLocksNear ? '; stojí u hradlové skříně' : ''})</span></div>${locks || '<span class="muted">žádné</span>'}</div>`;
         });
-        return `<p class="sc-pozn">Takhle SignalCraft přístroje postaví (stejná logika jako ve hře), hradla zleva doprava jako na přístroji. Červený štítek = návěstní hradlo, bílý se zeleným písmem = závěr výměn a souhlasové hradlo mezi stavědly, černý = hradlová zarážka.</p>${reliefSection()}${cards.join('')}`;
+        const central = [...model.equipment.values()].some(eq => eq.central);
+        return `<p class="sc-pozn">Takhle SignalCraft přístroje postaví (stejná logika jako ve hře), hradla zleva doprava jako na přístroji. ${central ? '<b>Postup</b>: páky a kličky výhybek podle tabulky závěrníku, kolejový závěrník, závěr výměn (tyč hradla, induktor; clonka zezelená), návěstní klička. Závěr uvolní vlak, pak se vrátí návěstní klička, závěrník a páky.' : 'Červený štítek = návěstní hradlo, bílý se zeleným písmem = závěr výměn a souhlasové hradlo mezi stavědly, černý = hradlová zarážka.'}</p>${reliefSection()}${cards.join('')}`;
     }
     function reliefSection() {
         const a = reliefArea(sc);
-        return `<div class="sc-dev"><h3>Reliéf v dopravní kanceláři</h3>
-            <p class="sc-pozn">Na reliéfu přístroje v DK se nakreslí jen označená část kolejiště (v mřížce zelený čárkovaný rámeček), aby tam nebylo zbytečně všechno. Koleje na hranici oblasti končí na okraji reliéfu; traťová kolej má „T…“ a název sousední stanice tam, kde do oblasti vstupuje. Dopravní koleje stavědel (řady posuvných knoflíků) jsou na reliéfu vždy.</p>
+        const central = res.info.boxes.some(b => b.central);
+        return `<div class="sc-dev"><h3>${central ? 'Reliéf nad ústředním stavědlem' : 'Reliéf v dopravní kanceláři a na stavědlech'}</h3>
+            <p class="sc-pozn">${central ? 'Na reliéfu' : 'Na reliéfu přístroje v DK i na reliéfech nad přístroji stavědel'} se nakreslí jen označená část kolejiště (v mřížce zelený čárkovaný rámeček), aby tam nebylo zbytečně všechno. Koleje na hranici oblasti končí na okraji reliéfu; traťová kolej má „T…“ a název sousední stanice tam, kde do oblasti vstupuje. Dopravní koleje${central ? '' : ' stavědel (řady posuvných knoflíků)'} jsou na reliéfu vždy.</p>
             <div class="sc-pridat">Oblast: <b>${a ? `sloupce ${a.x1}–${a.x2}, řádky ${a.y1}–${a.y2}` : 'celé kolejiště'}</b>
                 <button type="button" class="btn small" id="scReliefSel" title="Nejdřív v mřížce tažením myší označte obdélník">Použít výběr v mřížce</button>
                 ${a ? '<button type="button" class="btn small" id="scReliefShow">Ukázat v mřížce</button><button type="button" class="btn small" id="scReliefAll">Celé kolejiště</button>' : ''}</div></div>`;

@@ -6,7 +6,7 @@
 // then derived by comparing the station with what the export makes of the drawn layout on its own: only what differs
 // is set (kind, signal box and validity of signals, + / − of switches, couplings, texts of lines, routes).
 // The module does not touch the page, so it also runs in Node.
-import { convertToStation, routeKey } from './signalcraft.js';
+import { convertToStation, routeKey, CENTRAL_BOX } from './signalcraft.js';
 import { COLS, ROWS, OPP, DELTA, glyphFor, SIGNAL_SYMBOL, signalClass, byteLength } from './cells.js';
 
 const STRAIGHT = { E: '═', W: '═', N: '║', S: '║' };
@@ -33,6 +33,13 @@ function dirBetween(a, b) {
  */
 export function stationToLayout(def) {
     const notes = [];
+    // a central signal box is a setting of the station, not a label in the layout; the export gives it one fixed id
+    const central = list(def.stavedla).length === 1 && !!def.stavedla[0].ustredni;
+    if (central && def.stavedla[0].id !== CENTRAL_BOX) {
+        def = JSON.parse(JSON.stringify(def));
+        def.stavedla[0].id = CENTRAL_BOX;
+        for (const k of ['vyhybky', 'navestidla', 'posunova', 'predvesti', 'prejezdy']) for (const x of list(def[k])) x.stavedlo = CENTRAL_BOX;
+    }
     const texts = Array.from({ length: ROWS }, () => Array(COLS).fill(''));
     const inGrid = (x, y) => x >= 0 && y >= 0 && x < COLS && y < ROWS;
     const put = (p, text, what) => {
@@ -236,7 +243,8 @@ export function stationToLayout(def) {
         ...switches.filter(v => v.stavedlo === box).map(v => nodes.get(v.uzel)),
         ...[...mains, ...shunts].filter(s => s.stavedlo === box).map(s => nodes.get(s.uzel)),
     ].filter(Boolean);
-    if (boxes.length > 1 || (boxes.length === 1 && boxes[0].id !== 'ST1')) {
+    if (central) sc.stanice = { ...(sc.stanice || {}), ustredni: true };
+    if (!central && (boxes.length > 1 || (boxes.length === 1 && boxes[0].id !== 'ST1'))) {
         for (const b of boxes) {
             const els = elementsOf(b.id);
             if (!/^ST\s*\d+$/i.test(b.id)) { notes.push(`stavědlo ${b.id}: generátor zná jen stavědla ST1, ST2 …, vynecháno`); continue; }
@@ -256,7 +264,7 @@ export function stationToLayout(def) {
     boxes.forEach((b, i) => {
         const o = {};
         const m = String(b.id).match(/^ST\s*(\d+)$/i);
-        if (b.nazev && (!m || b.nazev !== 'Stavědlo ' + m[1])) o.nazev = b.nazev;
+        if (b.nazev && b.nazev !== (central ? 'Ústřední stavědlo' : m && 'Stavědlo ' + m[1])) o.nazev = b.nazev;
         if (b.kontrolkyIK) o.kontrolkyIK = b.kontrolkyIK;
         if (b.vymenoveKlicky === 'dole') o.vymenoveKlicky = 'dole';
         if (b.kolejoveZaverniky === 'u hradel') o.kolejoveZaverniky = 'u hradel';
@@ -369,7 +377,7 @@ export function stationToLayout(def) {
         const st = res.station;
         // fields missing in the station (older exports: no kind or validity of signals) are not compared, except those
         // whose absence means the default (speed 40, not inverted, no short name)
-        const DEFAULTED = ['rychlost', 'invertovana', 'zkratka', 'mechanicka', 'mechanicke', 'ramena', 'zavornik', 'vymenoveKlicky', 'kolejoveZaverniky'];
+        const DEFAULTED = ['rychlost', 'invertovana', 'zkratka', 'mechanicka', 'mechanicke', 'ramena', 'zavornik', 'vymenoveKlicky', 'kolejoveZaverniky', 'ustredni'];
         const cmp = (what, a, b, fields) => {
             const byId = new Map(list(b).map(x => [x.id, x]));
             const norm = v => JSON.stringify(Array.isArray(v) ? [...v].sort() : v ?? null);
@@ -384,7 +392,7 @@ export function stationToLayout(def) {
         cmp('návěstidlo', mains, st.navestidla, ['druh', 'platnost', 'stavedlo', 'typ', 'mechanicke', 'ramena']);
         cmp('seřaďovací návěstidlo', shunts, st.posunova, ['stavedlo', 'druh', 'koleje', 'mechanicke']);
         cmp('výhybka', switches, st.vyhybky, ['stavedlo', 'rychlost', 'invertovana', 'mechanicka', 'zavornik']);
-        cmp('stavědlo', boxes.filter(b => st.stavedla.some(x => x.id === b.id)), st.stavedla, ['vymenoveKlicky', 'kolejoveZaverniky']);
+        cmp('stavědlo', boxes.filter(b => st.stavedla.some(x => x.id === b.id)), st.stavedla, ['vymenoveKlicky', 'kolejoveZaverniky', 'ustredni']);
         cmp('přejezd', def.prejezdy, st.prejezdy, ['stavedlo']);
         cmp('předvěst', def.predvesti, st.predvesti, ['patri', 'stavedlo']);
         cmp('trať', def.trate, st.trate, ['nazev', 'od', 'do', 'zkratka']);

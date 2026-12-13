@@ -79,9 +79,10 @@ export function buildModel(def) {
     const endsIn = (tid, nid) => { const t = st.tracks.get(tid); return !!t && (t.from === nid || t.to === nid); };
     for (const s of def.stavedla || []) {
         if (s.vymenoveKlicky && !['stul', 'dole'].includes(s.vymenoveKlicky)) err.push(`stavědlo ${s.id}: "vymenoveKlicky" musí být "stul" nebo "dole"`);
-        st.boxes.set(s.id, { id: s.id, name: s.nazev || s.id, indicators: s.kontrolkyIK, pointLeversBelow: s.vymenoveKlicky === 'dole', trackLocksNear: s.kolejoveZaverniky === 'u hradel' });
+        st.boxes.set(s.id, { id: s.id, name: s.nazev || s.id, indicators: s.kontrolkyIK, pointLeversBelow: s.vymenoveKlicky === 'dole', trackLocksNear: s.kolejoveZaverniky === 'u hradel', central: !!s.ustredni });
         if (s.kolejoveZaverniky && !['vpravo', 'u hradel'].includes(s.kolejoveZaverniky)) err.push(`stavědlo ${s.id}: "kolejoveZaverniky" musí být "vpravo" nebo "u hradel"`);
     }
+    for (const b of st.boxes.values()) if (b.central && st.boxes.size > 1) err.push(`stavědlo ${b.id}: ústřední stavědlo musí být ve stanici jediné, obsluhuje ji celou`);
     for (const v of def.vyhybky || []) {
         const n = st.nodes.get(v.uzel);
         if (!n) { err.push(`výhybka ${v.id}: neznámý uzel ${v.uzel}`); continue; }
@@ -353,6 +354,8 @@ function signalRange(ids) {
 }
 const lineName = (st, id) => { const l = st.lines.get(id); return !l ? '' : l.shortName || l.toText.replace(/^do\s+/i, ''); };
 const directionText = g => (g.directions.length === 2 ? 'od/do' : g.directions[0] === 'ENTRY' ? 'od' : 'do');
+/** 0 = a line track on the left side of the station (or none), 1 = on the right one */
+const sideOrder = (st, id) => (id != null && st.lines.get(id)?.side === 'S' ? 1 : 0);
 const capitalizeParts = s => s.replace(/(^|\/)(\S)/g, (m, a, b) => a + b.toUpperCase());
 
 function buildEquipment(st, def, err) {
@@ -378,6 +381,9 @@ function buildEquipment(st, def, err) {
             // big levers of the lever frame (stavěcí páky) from the left, {kind: 'SIGNAL' | 'SHUNT' | 'POINT' | 'LOCK', name,
             // arms}; arms 1, 2 = the left and the right lever of the double lever of a two-arm signal
             mechanicalLevers: [], pointLeversBelow: box.pointLeversBelow, trackLocksNear: box.trackLocksNear,
+            // central signal box (ústřední stavědlo): only the point locks are in the block cabinet, the signal blocks are
+            // not on the instrument and there are no block stops
+            central: box.central,
         };
         const mechanical = (kind, name, arms = 0) => { if (!eq.mechanicalLevers.some(m => m.kind === kind && m.name === name && m.arms === arms)) eq.mechanicalLevers.push({ kind, name, arms }); };
         const entrySignals = [...new Set(routes.filter(r => r.type === 'ENTRY').map(r => r.from))].sort();
@@ -390,32 +396,39 @@ function buildEquipment(st, def, err) {
             side = own.length && avg > (Math.min(...xs) + Math.max(...xs)) / 2 ? 'S' : 'L';
         }
         eq.side = side;
+        if (eq.central) {
+            // the whole station on one instrument: the line tracks of its left side first
+            const entryLine = nid => [...st.lines.values()].find(l => l.track === st.signals.get(nid).track)?.id;
+            eq.groups = [...eq.groups].sort((a, b) => sideOrder(st, a.id) - sideOrder(st, b.id));
+            entrySignals.sort((a, b) => sideOrder(st, entryLine(a)) - sideOrder(st, entryLine(b)));
+        }
         const block = (id, kind, extra) => { const b = { id, kind, signals: [], text: [], group: null, stop: null, line: null, ...extra }; eq.blocks.set(id, b); return b; };
         const entries = [], exits = [];
         for (const nid of entrySignals) {
             const r = routes.find(x => x.from === nid && x.type === 'ENTRY');
             const nm = r.group ? [lineName(st, r.group)] : [];
-            const b = block('N' + nid, 'ENTRY', { group: r.group, stop: 'H' + nid });
+            const b = block('N' + nid, 'ENTRY', { group: r.group, stop: eq.central ? null : 'H' + nid });
             b.signals.push(nid); b.text.push('Náv.', nid, 'od', ...nm);
-            block('H' + nid, 'STOP', { signalBlock: 'N' + nid }).text.push('Hradlová', 'zarážka', nid, 'od', ...nm);
+            if (!eq.central) block('H' + nid, 'STOP', { signalBlock: 'N' + nid }).text.push('Hradlová', 'zarážka', nid, 'od', ...nm);
             entries.push('N' + nid);
         }
         const exitLines = [...new Set(routes.filter(r => r.type === 'EXIT').map(r => r.line))];
         for (const lid of exitLines) {
             const sigs = [...new Set(routes.filter(r => r.type === 'EXIT' && r.line === lid).map(r => r.from))].sort(natural);
-            const b = block('N' + lid, 'EXIT', { line: lid, group: lid, stop: 'H' + lid });
+            const b = block('N' + lid, 'EXIT', { line: lid, group: lid, stop: eq.central ? null : 'H' + lid });
             b.signals.push(...sigs); b.text.push('Náv.', signalRange(sigs), 'do', lineName(st, lid));
-            block('H' + lid, 'STOP', { signalBlock: 'N' + lid }).text.push('Hradlová', 'zarážka', signalRange(sigs), 'do', lineName(st, lid));
+            if (!eq.central) block('H' + lid, 'STOP', { signalBlock: 'N' + lid }).text.push('Hradlová', 'zarážka', signalRange(sigs), 'do', lineName(st, lid));
             exits.push('N' + lid);
         }
         for (const g of eq.groups) block('ZV' + g.id, 'LOCK', { group: g.id }).text.push('Závěr', 'výměn', g.label + ' ' + directionText(g), lineName(st, g.id));
-        for (const bid of entries) if (!eq.blocks.get(bid).group) { eq.rowBox.push(eq.blocks.get(bid).stop, bid); eq.rowDK.push(bid); }
-        for (const g of eq.groups) {
+        if (eq.central) eq.rowBox.push(...eq.groups.map(g => 'ZV' + g.id));
+        else for (const bid of entries) if (!eq.blocks.get(bid).group) { eq.rowBox.push(eq.blocks.get(bid).stop, bid); eq.rowDK.push(bid); }
+        if (!eq.central) for (const g of eq.groups) {
             for (const b of entries) if (eq.blocks.get(b).group === g.id) { eq.rowBox.push(eq.blocks.get(b).stop, b); eq.rowDK.push(b); }
             eq.rowBox.push('ZV' + g.id); eq.rowDK.push('ZV' + g.id);
             for (const b of exits) if (eq.blocks.get(b).group === g.id) { eq.rowBox.push(b, eq.blocks.get(b).stop); eq.rowDK.push(b); }
         }
-        if (side === 'S') { eq.rowDK.reverse(); eq.rowBox.reverse(); }
+        if (side === 'S' && !eq.central) { eq.rowDK.reverse(); eq.rowBox.reverse(); }
 
         // signal levers
         const routesOfBlocks = bids => routes.filter(r => bids.some(bid => {
@@ -435,7 +448,13 @@ function buildEquipment(st, def, err) {
             pairs.push([[bid], i >= 0 ? free.splice(i, 1)[0] : null]);
         }
         for (const o of free) pairs.push([null, o]);
-        pairs.forEach((p, i) => eq.signalLevers.push({ id: 'K' + (i + 1), a: side === 'S' ? p[1] : p[0], b: side === 'S' ? p[0] : p[1] }));
+        // (a central signal box has both sides of the station: each lever as at its own end)
+        const pairSide = p => sideOrder(st, eq.blocks.get((p[0] || p[1])[0]).group);
+        if (eq.central) pairs.sort((a, b) => pairSide(a) - pairSide(b));
+        pairs.forEach((p, i) => {
+            const right = eq.central ? pairSide(p) === 1 : side === 'S';
+            eq.signalLevers.push({ id: 'K' + (i + 1), a: right ? p[1] : p[0], b: right ? p[0] : p[1] });
+        });
         // a side stays on the lever on the desk when some of its signals are not mechanical
         const signalsOf = bids => [...new Set((bids || []).flatMap(bid => eq.blocks.get(bid).signals))];
         for (const k of eq.signalLevers) {
@@ -468,9 +487,12 @@ function buildEquipment(st, def, err) {
         const byY = (a, b) => st.trackY(st.movementTrack(a)) - st.trackY(st.movementTrack(b));
         const drafts = [], ownSets = new Map();
         for (const g of eq.groups) {
-            const set = lockSetDraft(g.id, null);
+            const set = lockSetDraft(g.id, null, false, eq.central);
             const rs = [];
             for (const t of g.directions) rs.push(...routes.filter(r => r.group === g.id && r.type === t).sort(byY));
+            // a central signal box has no order from the station office: every route has its own position, the entry to a track
+            // and the exit from it on one lock
+            if (eq.central) rs.sort(byY);
             for (const r of rs) set.place(lockPosition(st, r, leverName, box.id), r, null);
             drafts.push(set);
             ownSets.set(g.id, set);
@@ -509,7 +531,7 @@ function buildEquipment(st, def, err) {
         }
         for (const r of all) if (!eq.routeLock.has(r.id)) err.push(`${box.name}: cesta ${r.name} nemá kolejový závěrník (nevede po žádné traťové koleji)`);
         for (const nid of entrySignals) eq.callingOn.push({ id: 'PN' + nid, signals: [nid], name: nid });
-        if (side === 'S') eq.callingOn.reverse();
+        if (side === 'S' && !eq.central) eq.callingOn.reverse();
         // shunt levers: main signals valid for shunting too (red plate; without "platnost" the exit signals), shunting
         // signals (blue plate)
         const shunt = [], bigShunt = [];
@@ -528,11 +550,15 @@ function buildEquipment(st, def, err) {
             mechanical('POINT', k.id);
             if (k.lockName) mechanical('LOCK', k.lockName);
         }
-        // levers of the point locks (závorníky) every position of a track lock needs thrown over
+        // levers of the point locks (závorníky) every position of a track lock needs thrown over: coupled switches lie the same
+        // way, their common lever moves only where the locks of all of them let it
         for (const kz of eq.trackLocks.values()) for (const p of kz.positions) {
             if (!p) continue;
             const pos = st.routes.get(p.routes[0]).allPositions();
-            p.pointLocks = eq.pointLevers.filter(k => k.locked.some(v => pos.has(v) && ['oba', pos.get(v)].includes(st.switches.get(v).pointLock))).map(k => k.lockName);
+            p.pointLocks = eq.pointLevers.filter(k => {
+                const lies = k.locked.map(v => pos.get(v)).find(x => x);
+                return lies && k.locked.every(v => ['oba', lies].includes(st.switches.get(v).pointLock));
+            }).map(k => k.lockName);
         }
         // the instrument stands on the iron lever frame instead of the wooden base
         eq.leverFrame = eq.mechanicalLevers.length > 0 || (eq.pointLeversBelow && eq.pointLevers.some(k => !k.mechanical));
@@ -542,7 +568,7 @@ function buildEquipment(st, def, err) {
             const tracks = g.tracks.map(t => st.tracks.get(t).number ?? t).sort(numeric);
             eq.relays.push({ id: 'R' + g.id, group: g.id, tracks, text: g.label + ' ' + directionText(g) + ' ' + lineName(st, g.id) });
         }
-        if (side === 'S') eq.relays.reverse();
+        if (side === 'S' && !eq.central) eq.relays.reverse();
         eq.rowBox.push(...eq.consentRow);
         eq.indicators = box.indicators || def.kontrolkyIK || 'pristroj';
         st.equipment.set(box.id, eq);
@@ -566,10 +592,11 @@ const shortBox = id => { const m = String(id).match(/^ST\s*(\d+)$/i); return m ?
 /**
  * Positions of the track locks of a set (a line track, or a consent block) before they get their locks: one per
  * combination of this box's switches in '−' and '+', shared by all routes with it (the number lists their tracks).
+ * separate = every movement has its own position, also an entry and an exit with the same switches (central signal box).
  */
-function lockSetDraft(group, name, consent = false) {
+function lockSetDraft(group, name, consent = false, separate = false) {
     const positions = [], byKey = new Map();
-    const key = p => p.minus.join(' ') + '|' + p.plus.join(' ');
+    const key = p => p.minus.join(' ') + '|' + p.plus.join(' ') + (separate ? '|' + p.type + '|' + p.track : '');
     return {
         group, name, consent, positions,
         has: p => byKey.has(key(p)),

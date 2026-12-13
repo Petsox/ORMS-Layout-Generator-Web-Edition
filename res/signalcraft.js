@@ -39,6 +39,8 @@ const SIGNAL = {
 };
 const AXIS = { E: 'WE', W: 'WE', N: 'NS', S: 'NS' };
 const METRES_PER_CELL = 25;
+/** id of the central signal box (ústřední stavědlo), a setting of the whole station */
+export const CENTRAL_BOX = 'US';
 
 const key = (x, y) => x + ',' + y;
 /** key of a train route in the settings: signal | start track | target (line or track id) */
@@ -229,6 +231,9 @@ export function convertToStation(grid, options = {}) {
             if (twin.length > 2) errors.push(`${at(t.end.x, t.end.y)} trať ${t.label} ${t.name} má víc než dvě traťové koleje`);
         }
     }
+    // a central signal box (ústřední stavědlo) operates the whole station, whatever labels of signal boxes there are
+    const central = !!(sc.stanice && sc.stanice.ustredni);
+    if (central) boxes.splice(0, boxes.length, { id: CENTRAL_BOX, name: 'Ústřední stavědlo', x: null, y: null, whole: true, central: true });
     if (!boxes.length) {
         boxes.push({ id: 'ST1', name: 'Stavědlo 1', x: null, y: null, whole: true });
         warnings.push('V kolejišti není popisek stavědla: celou stanici obsluhuje jedno stavědlo ST1. ' +
@@ -346,7 +351,7 @@ export function convertToStation(grid, options = {}) {
         c.autoBox = box;
         // signal box chosen in the settings
         const want = c.name && cfg(c.name).stavedlo;
-        if (want && want !== box) {
+        if (want && want !== box && !central) {
             if (boxes.some(b => b.id === want)) c.box = want;
             else warnings.push(`${at(c.x, c.y)} ${typeName(c)} ${c.name}: stavědlo ${want} z nastavení v kolejišti není, platí ${box}`);
         }
@@ -732,7 +737,7 @@ export function convertToStation(grid, options = {}) {
     function autoValidity(c) { return c.look === 'shunt' ? 'posun' : c.sigKind === 'vjezdove' || c.sigKind === 'vnitrni' ? 'vlak' : 'oba'; }
     function validity(c) { const v = cfg(c.name).platnost; return v === 'vlak' || v === 'oba' ? v : c.look === 'shunt' ? 'oba' : autoValidity(c); }
     const info = {
-        boxes: boxes.map(b => ({ id: b.id, name: b.name, autoName: b.autoName, indicators: b.indicators || 'pristroj', pointLevers: b.pointLevers, trackLocks: b.trackLocks })),
+        boxes: boxes.map(b => ({ id: b.id, name: b.name, autoName: b.autoName, indicators: b.indicators || 'pristroj', pointLevers: b.pointLevers, trackLocks: b.trackLocks, central: !!b.central })),
         signals: mains.map(c => ({
             name: c.name, x: c.x, y: c.y, box: c.box, autoBox: c.autoBox, kind: c.sigKind, autoKind: c.autoKind,
             behind: (c.behind || []).map(b => ({ number: labelNumbers.get(b.edge), by: b.by })),
@@ -788,7 +793,7 @@ export function convertToStation(grid, options = {}) {
         popis: 'Export z ORMS Layout Generatoru pro SignalCraft',
         zz: 'EMZZ',
         meritko: METRES_PER_CELL,
-        stavedla: boxes.map(s => ({ id: s.id, nazev: s.name, ...(s.indicators ? { kontrolkyIK: s.indicators } : {}), ...(s.pointLevers === 'dole' ? { vymenoveKlicky: 'dole' } : {}), ...(s.trackLocks === 'u hradel' ? { kolejoveZaverniky: 'u hradel' } : {}) })),
+        stavedla: boxes.map(s => ({ id: s.id, nazev: s.name, ...(s.indicators ? { kontrolkyIK: s.indicators } : {}), ...(s.pointLevers === 'dole' ? { vymenoveKlicky: 'dole' } : {}), ...(s.trackLocks === 'u hradel' ? { kolejoveZaverniky: 'u hradel' } : {}), ...(s.central ? { ustredni: true } : {}) })),
         vyhybkarskeOkruhy: [boxes.map(s => s.id)],
         uzly: nodeIds,
         koleje: edges.map(e => {

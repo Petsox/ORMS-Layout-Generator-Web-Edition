@@ -214,7 +214,7 @@ const actions = {
     async scCopy() {
         const st = signalCraft.result && signalCraft.result.station;
         if (!st) { toast('Stanice má chyby, nejde zkopírovat', { error: true }); return; }
-        try { await navigator.clipboard.writeText(JSON.stringify(st)); toast('Stanice je ve schránce: ve hře klíč na přístroj v DK → Vložit stanici ze schránky'); }
+        try { await navigator.clipboard.writeText(JSON.stringify(st)); toast('Stanice je ve schránce: ve hře klíč na přístroj v DK nebo na ústřední stavědlo → Vložit stanici ze schránky'); }
         catch (e) { toast('Schránka není dostupná, použijte Stáhnout stanici', { error: true }); }
     },
     shortcuts: () => $('#keysDialog').showModal(),
