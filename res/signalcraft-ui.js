@@ -585,7 +585,7 @@ export function initSignalCraft(env) {
             <p class="sc-pozn">Na reliéfu se nakreslí jen označená část kolejiště, aby tam nebylo zbytečně všechno. Koleje na hranici oblasti končí na okraji reliéfu; traťová kolej má „T…“ a název sousední stanice tam, kde do oblasti vstupuje.</p>
             <p class="sc-pozn"><b>Reliéf v DK</b> (v mřížce zelený čárkovaný rámeček): dopravní koleje stavědel (řady posuvných knoflíků) jsou na něm vždy.</p>
             ${row('DK', a, 'celé kolejiště', 'Celé kolejiště')}
-            <p class="sc-pozn"><b>Reliéf nad přístrojem stavědla</b> (rámeček v barvě stavědla) ukáže jen svou oblast, typicky zhlaví stavědla; bez ní je na něm totéž co v DK. Na reliéfu jsou i průsvitky výhybek a ve hře se na něj z poličky přestěhují kontrolky a tlačítka přejezdů a izolovaných kolejnic. Se závěrníky úplně vpravo může reliéf stát i mezi hradlovou skříní a závěrníky (přepínač na přístroji).</p>
+            <p class="sc-pozn"><b>Reliéf nad přístrojem stavědla</b> (rámeček v barvě stavědla) ukáže jen svou oblast, typicky zhlaví stavědla; bez ní je na něm totéž co v DK. Popisky traťových kolejí má jen svého zhlaví. Na reliéfu jsou i průsvitky výhybek a ve hře se na něj z poličky přestěhují kontrolky a tlačítka přejezdů a izolovaných kolejnic. Se závěrníky úplně vpravo může reliéf stát i mezi hradlovou skříní a závěrníky; to i výška reliéfu se nastaví na přístroji.</p>
             ${boxes.join('')}</div>`;
     }
 
