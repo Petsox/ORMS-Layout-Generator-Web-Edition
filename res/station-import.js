@@ -268,6 +268,12 @@ export function stationToLayout(def) {
         if (b.kontrolkyIK) o.kontrolkyIK = b.kontrolkyIK;
         if (b.vymenoveKlicky === 'dole') o.vymenoveKlicky = 'dole';
         if (b.kolejoveZaverniky === 'u hradel') o.kolejoveZaverniky = 'u hradel';
+        // the area drawn on the relief over its instrument
+        const rel = b.relief;
+        if (rel && Array.isArray(rel.od) && Array.isArray(rel.do) && [...rel.od.slice(0, 2), ...rel.do.slice(0, 2)].every(v => Number.isFinite(+v))) {
+            const [ax, ay] = rel.od.map(Number), [bx, by] = rel.do.map(Number);
+            o.relief = { x1: Math.min(ax, bx), y1: Math.min(ay, by), x2: Math.max(ax, bx), y2: Math.max(ay, by) };
+        }
         if (ordered) o.poradi = i + 1;
         if (Object.keys(o).length) { sc.stavedla = sc.stavedla || {}; sc.stavedla[b.id] = o; }
     });

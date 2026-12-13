@@ -263,6 +263,11 @@ svg.i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor;
 /* area of the layout drawn on the relief of the DK instrument (SignalCraft) */
 .area { z-index: 1; border: 2px dashed #2f8f5b; margin: -1px 0 0 -1px; }
 .area[hidden] { display: none; }
+/* the area of a signal box: in its colour */
+.area.scb-0 { border-color: var(--scb-0); } .area.scb-1 { border-color: var(--scb-1); } .area.scb-2 { border-color: var(--scb-2); }
+.area.scb-3 { border-color: var(--scb-3); } .area.scb-4 { border-color: var(--scb-4); } .area.scb-5 { border-color: var(--scb-5); }
+.area.scb-0 span { background: var(--scb-0); } .area.scb-1 span { background: var(--scb-1); } .area.scb-2 span { background: var(--scb-2); }
+.area.scb-3 span { background: var(--scb-3); } .area.scb-4 span { background: var(--scb-4); } .area.scb-5 span { background: var(--scb-5); }
 .area span {
     position: absolute; left: -2px; bottom: 100%; padding: 1px 6px; border-radius: 3px 3px 0 0;
     background: #2f8f5b; color: #fff; font-size: 11px; line-height: 16px; white-space: nowrap;

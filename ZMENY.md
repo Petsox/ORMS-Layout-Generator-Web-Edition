@@ -1,5 +1,14 @@
 # ORMS Layout Generator – změny
 
+## 13. 12. 2026 – oblast reliéfu stavědla
+
+- Režim SignalCraft, záložka Přístroje: každé stavědlo může mít vlastní oblast reliéfu nad svým přístrojem (výběr v mřížce,
+  rámeček v barvě stavědla); bez ní je na reliéfu totéž co v DK. Nastavení `stavedla[id].relief`, v souboru stanice
+  `stavedla[].relief` s `"od"` a `"do"` jako `reliefDK`; otevření stanice ji obnoví, prázdná oblast dá upozornění.
+- Mřížka ukáže víc rámečků oblastí najednou (DK zeleně, stavědla v jejich barvách).
+- Nápověda: průsvitky výhybek na reliéfu, kontrolky přejezdů a izolovaných kolejnic na reliéfu, reliéf mezi hradlovou
+  skříní a závěrníky (vše ve hře).
+
 ## 13. 12. 2026 – ústřední stavědlo
 
 - Režim SignalCraft, záložka Stavědla: přepínač **Ústřední stavědlo**. Celou stanici obsluhuje výpravčí z jednoho přístroje

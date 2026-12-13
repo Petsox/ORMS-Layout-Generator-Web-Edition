@@ -248,6 +248,9 @@ export function convertToStation(grid, options = {}) {
         if (boxCfg(b.id).kontrolkyIK) b.indicators = boxCfg(b.id).kontrolkyIK;
         b.pointLevers = boxCfg(b.id).vymenoveKlicky === 'dole' ? 'dole' : 'stul';
         b.trackLocks = boxCfg(b.id).kolejoveZaverniky === 'u hradel' ? 'u hradel' : 'vpravo';
+        // the area drawn on the relief over its instrument (cells), null = the one of the DK
+        const r = boxCfg(b.id).relief;
+        b.relief = r && ['x1', 'y1', 'x2', 'y2'].every(k => Number.isInteger(r[k])) ? r : null;
     }
     // lines: name of the neighbouring station and the texts of the plates from the settings
     for (const t of lines) {
@@ -778,8 +781,15 @@ export function convertToStation(grid, options = {}) {
     const name = (sc.stanice && sc.stanice.nazev) || options.name || 'Stanice';
     // the area of the layout drawn on the relief in the DK (cells); the main tracks of the sliders are always on it
     const ra = sc.reliefDK && ['x1', 'y1', 'x2', 'y2'].every(k => Number.isInteger(sc.reliefDK[k])) ? sc.reliefDK : null;
+    const inside = a => p => p[0] >= a.x1 && p[0] <= a.x2 && p[1] >= a.y1 && p[1] <= a.y2;
+    // the reliefs over the instruments of the signal boxes (a central signal box has only the one of the station)
+    for (const b of boxes) {
+        if (!b.relief || b.central) continue;
+        const a = b.relief;
+        if (!edges.some(e => e.points.some(inside(a)))) warnings.push(`v oblasti reliéfu stavědla ${b.id} (sloupce ${a.x1}–${a.x2}, řádky ${a.y1}–${a.y2}) není žádná kolej`);
+    }
     if (ra) {
-        const inArea = p => p[0] >= ra.x1 && p[0] <= ra.x2 && p[1] >= ra.y1 && p[1] <= ra.y2;
+        const inArea = inside(ra);
         if (!edges.some(e => e.points.some(inArea))) warnings.push(`v oblasti reliéfu v DK (sloupce ${ra.x1}–${ra.x2}, řádky ${ra.y1}–${ra.y2}) není žádná kolej`);
         const out = edges.filter(e => trackNumbers.has(e) && !e.points.some(inArea));
         if (out.length) {
@@ -793,7 +803,8 @@ export function convertToStation(grid, options = {}) {
         popis: 'Export z ORMS Layout Generatoru pro SignalCraft',
         zz: 'EMZZ',
         meritko: METRES_PER_CELL,
-        stavedla: boxes.map(s => ({ id: s.id, nazev: s.name, ...(s.indicators ? { kontrolkyIK: s.indicators } : {}), ...(s.pointLevers === 'dole' ? { vymenoveKlicky: 'dole' } : {}), ...(s.trackLocks === 'u hradel' ? { kolejoveZaverniky: 'u hradel' } : {}), ...(s.central ? { ustredni: true } : {}) })),
+        stavedla: boxes.map(s => ({ id: s.id, nazev: s.name, ...(s.indicators ? { kontrolkyIK: s.indicators } : {}), ...(s.pointLevers === 'dole' ? { vymenoveKlicky: 'dole' } : {}), ...(s.trackLocks === 'u hradel' ? { kolejoveZaverniky: 'u hradel' } : {}), ...(s.central ? { ustredni: true } : {}),
+            ...(s.relief && !s.central ? { relief: { od: [s.relief.x1, s.relief.y1], do: [s.relief.x2, s.relief.y2] } } : {}) })),
         vyhybkarskeOkruhy: [boxes.map(s => s.id)],
         uzly: nodeIds,
         koleje: edges.map(e => {

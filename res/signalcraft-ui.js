@@ -58,11 +58,13 @@ function parseVia(s) {
 }
 const viaText = o => Object.entries(o || {}).map(([k, v]) => k + (v === '+' ? '+' : '−')).join(' ');
 
+const validArea = a => a && ['x1', 'y1', 'x2', 'y2'].every(k => Number.isInteger(a[k])) ? a : null;
+
 /** the area of the layout drawn on the relief in the DK ({x1, y1, x2, y2}, cells), null = the whole layout */
-export function reliefArea(sc) {
-    const a = sc && sc.reliefDK;
-    return a && ['x1', 'y1', 'x2', 'y2'].every(k => Number.isInteger(a[k])) ? a : null;
-}
+export function reliefArea(sc) { return validArea(sc && sc.reliefDK); }
+
+/** the area drawn on the relief over the instrument of a signal box, null = as in the DK */
+export function boxReliefArea(sc, id) { return validArea(sc && sc.stavedla && sc.stavedla[id] && sc.stavedla[id].relief); }
 
 /**
  * @param {{grid, load: () => object, save: (sc: object) => void, locate: (x:number, y:number) => void,
@@ -101,6 +103,7 @@ export function initSignalCraft(env) {
     // ---------------------------------------------------------------- running the export
     function run() {
         res = convertToStation(env.grid.cells, { sc, name: 'Stanice' });
+        showArea();
         marks();
         render();
         env.onResult && env.onResult();
@@ -117,10 +120,19 @@ export function initSignalCraft(env) {
         showArea();
         if (active) run();
     }
-    /** the frame of the relief area in the grid, in the SignalCraft mode only */
+    /** the frames of the relief areas in the grid (the DK one green, those of the signal boxes in their colours), in the SignalCraft mode only */
     function showArea() {
+        if (!env.setArea) return;
+        const list = [];
         const a = reliefArea(sc);
-        env.setArea && env.setArea(active && a ? { ...a, label: 'Reliéf' } : null);
+        const boxes = res && res.info ? res.info.boxes : [];
+        const central = boxes.some(b => b.central);
+        if (a) list.push({ ...a, label: central ? 'Reliéf' : 'Reliéf DK' });
+        if (!central) for (const b of boxes) {
+            const r = boxReliefArea(sc, b.id);
+            if (r) list.push({ ...r, label: 'Reliéf ' + b.id, cls: 'scb-' + (boxIndex(b.id) % BOX_COLOURS) });
+        }
+        env.setArea(active ? list : null);
     }
     function boxIndex(id) { return res && res.info ? res.info.boxes.findIndex(b => b.id === id) : -1; }
 
@@ -231,15 +243,28 @@ export function initSignalCraft(env) {
             });
             return;
         }
-        if (e.target.closest('#scReliefSel')) {
-            const r = env.selection();
-            if (r.x1 === r.x2 || r.y1 === r.y2) { env.toast('Nejdřív v mřížce tažením myší označte obdélník kolem části kolejiště, která má být na reliéfu', { error: true }); return; }
-            change(s => { s.reliefDK = { x1: r.x1, y1: r.y1, x2: r.x2, y2: r.y2 }; });
-            env.toast(`Reliéf: sloupce ${r.x1}–${r.x2}, řádky ${r.y1}–${r.y2}`);
+        // relief areas: data-relief = "DK" or the id of a signal box
+        const rel = e.target.closest('[data-relief]');
+        if (rel) {
+            const id = rel.dataset.relief, dk = id === 'DK', what = dk ? 'Reliéf' + (res.info.boxes.some(b => b.central) ? '' : ' v DK') : 'Reliéf stavědla ' + id;
+            const get = () => dk ? reliefArea(sc) : boxReliefArea(sc, id);
+            const set = (s, a) => {
+                if (dk) { if (a) s.reliefDK = a; else delete s.reliefDK; return; }
+                s.stavedla = s.stavedla || {};
+                s.stavedla[id] = s.stavedla[id] || {};
+                if (a) s.stavedla[id].relief = a; else delete s.stavedla[id].relief;
+            };
+            if (rel.dataset.act === 'sel') {
+                const r = env.selection();
+                if (r.x1 === r.x2 || r.y1 === r.y2) { env.toast('Nejdřív v mřížce tažením myší označte obdélník kolem části kolejiště, která má být na reliéfu', { error: true }); return; }
+                change(s => set(s, { x1: r.x1, y1: r.y1, x2: r.x2, y2: r.y2 }));
+                env.toast(`${what}: sloupce ${r.x1}–${r.x2}, řádky ${r.y1}–${r.y2}`);
+            } else if (rel.dataset.act === 'all') {
+                change(s => set(s, null));
+                env.toast(`${what}: ${dk || !reliefArea(sc) ? 'celé kolejiště' : 'jako v DK'}`);
+            } else if (rel.dataset.act === 'show') { const a = get(); if (a) env.selectArea(a); }
             return;
         }
-        if (e.target.closest('#scReliefAll')) { change(s => { delete s.reliefDK; }); env.toast('Reliéf: celé kolejiště'); return; }
-        if (e.target.closest('#scReliefShow')) { const a = reliefArea(sc); if (a) env.selectArea(a); return; }
         if (e.target.closest('#scAddCouple')) {
             const a = $('#scNewCa').value, b = $('#scNewCb').value;
             if (!a || !b || a === b) { env.toast('Vyberte dvě různé výhybky', { error: true }); return; }
@@ -538,7 +563,7 @@ export function initSignalCraft(env) {
                          <div class="sc-lbl">Posunové kličky</div><ul class="sc-seznam">${shunt || '<li class="muted">žádné</li>'}</ul></div>
                     <div><div class="sc-lbl">Výměnové kličky${eq.pointLeversBelow && deskPoints.length ? ' dole pod pravítkovou skříní' : ''}</div><div class="sc-levers">${deskPoints.map(k => `<span class="sc-pl">${esc(k.id)}</span>`).join('') || '<span class="muted">žádné</span>'}</div>
                          ${eq.crossings.length ? `<div class="sc-lbl">Přejezdy</div><div>${eq.crossings.map(c => `<span class="chip">${esc(c)}</span>`).join(' ')}</div>` : ''}
-                         ${eq.relays.length ? `<div class="sc-lbl">Izolované kolejnice (${eq.central ? 'uvolňují závěr výměn' : eq.indicators === 'relief' ? 'na reliéfu' : 'krabička na poličce'})</div><div>${eq.relays.map(r => `<span class="chip">${esc(r.tracks.join(', '))} · ${esc(r.text)}</span>`).join(' ')}</div>` : ''}</div>
+                         ${eq.relays.length ? `<div class="sc-lbl">Izolované kolejnice (${eq.central ? 'uvolňují závěr výměn' : eq.indicators === 'relief' ? 'na reliéfu' : 'krabička na poličce, se zapnutým reliéfem na něm'})</div><div>${eq.relays.map(r => `<span class="chip">${esc(r.tracks.join(', '))} · ${esc(r.text)}</span>`).join(' ')}</div>` : ''}</div>
                 </div>
                 <div class="sc-lbl">Kolejové závěrníky <span class="muted">(číslo koleje, výhybky v − a v +${eq.pointLevers.some(k => k.lockName) ? ', Z… = páka závorníku nahoře' : ''}${eq.trackLocksNear ? '; stojí u hradlové skříně' : ''})</span></div>${locks || '<span class="muted">žádné</span>'}</div>`;
         });
@@ -548,11 +573,20 @@ export function initSignalCraft(env) {
     function reliefSection() {
         const a = reliefArea(sc);
         const central = res.info.boxes.some(b => b.central);
-        return `<div class="sc-dev"><h3>${central ? 'Reliéf nad ústředním stavědlem' : 'Reliéf v dopravní kanceláři a na stavědlech'}</h3>
-            <p class="sc-pozn">${central ? 'Na reliéfu' : 'Na reliéfu přístroje v DK i na reliéfech nad přístroji stavědel'} se nakreslí jen označená část kolejiště (v mřížce zelený čárkovaný rámeček), aby tam nebylo zbytečně všechno. Koleje na hranici oblasti končí na okraji reliéfu; traťová kolej má „T…“ a název sousední stanice tam, kde do oblasti vstupuje. Dopravní koleje${central ? '' : ' stavědel (řady posuvných knoflíků)'} jsou na reliéfu vždy.</p>
-            <div class="sc-pridat">Oblast: <b>${a ? `sloupce ${a.x1}–${a.x2}, řádky ${a.y1}–${a.y2}` : 'celé kolejiště'}</b>
-                <button type="button" class="btn small" id="scReliefSel" title="Nejdřív v mřížce tažením myší označte obdélník">Použít výběr v mřížce</button>
-                ${a ? '<button type="button" class="btn small" id="scReliefShow">Ukázat v mřížce</button><button type="button" class="btn small" id="scReliefAll">Celé kolejiště</button>' : ''}</div></div>`;
+        const cells = r => `sloupce ${r.x1}–${r.x2}, řádky ${r.y1}–${r.y2}`;
+        const row = (id, r, none, allText) => `<div class="sc-pridat">${id === 'DK' ? '' : boxDot(id) + `<b>${esc(id)}</b> `}Oblast: <b>${r ? cells(r) : none}</b>
+                <button type="button" class="btn small" data-relief="${esc(id)}" data-act="sel" title="Nejdřív v mřížce tažením myší označte obdélník">Použít výběr v mřížce</button>
+                ${r ? `<button type="button" class="btn small" data-relief="${esc(id)}" data-act="show">Ukázat v mřížce</button><button type="button" class="btn small" data-relief="${esc(id)}" data-act="all">${allText}</button>` : ''}</div>`;
+        if (central) return `<div class="sc-dev"><h3>Reliéf nad ústředním stavědlem</h3>
+            <p class="sc-pozn">Na reliéfu se nakreslí jen označená část kolejiště (v mřížce zelený čárkovaný rámeček), aby tam nebylo zbytečně všechno. Koleje na hranici oblasti končí na okraji reliéfu; traťová kolej má „T…“ a název sousední stanice tam, kde do oblasti vstupuje. Dopravní koleje jsou na reliéfu vždy.</p>
+            ${row('DK', a, 'celé kolejiště', 'Celé kolejiště')}</div>`;
+        const boxes = res.info.boxes.map(b => row(b.id, boxReliefArea(sc, b.id), a ? 'jako v DK' : 'celé kolejiště', a ? 'Jako v DK' : 'Celé kolejiště'));
+        return `<div class="sc-dev"><h3>Reliéf v dopravní kanceláři a na stavědlech</h3>
+            <p class="sc-pozn">Na reliéfu se nakreslí jen označená část kolejiště, aby tam nebylo zbytečně všechno. Koleje na hranici oblasti končí na okraji reliéfu; traťová kolej má „T…“ a název sousední stanice tam, kde do oblasti vstupuje.</p>
+            <p class="sc-pozn"><b>Reliéf v DK</b> (v mřížce zelený čárkovaný rámeček): dopravní koleje stavědel (řady posuvných knoflíků) jsou na něm vždy.</p>
+            ${row('DK', a, 'celé kolejiště', 'Celé kolejiště')}
+            <p class="sc-pozn"><b>Reliéf nad přístrojem stavědla</b> (rámeček v barvě stavědla) ukáže jen svou oblast, typicky zhlaví stavědla; bez ní je na něm totéž co v DK. Na reliéfu jsou i průsvitky výhybek a ve hře se na něj z poličky přestěhují kontrolky a tlačítka přejezdů a izolovaných kolejnic. Se závěrníky úplně vpravo může reliéf stát i mezi hradlovou skříní a závěrníky (přepínač na přístroji).</p>
+            ${boxes.join('')}</div>`;
     }
 
     // ---------------------------------------------------------------- inspector section for the selected cell
