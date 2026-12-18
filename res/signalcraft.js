@@ -440,6 +440,8 @@ export function convertToStation(grid, options = {}) {
     let inner = new Set();
     const mains = signals.filter(c => c.kind === 'main' && c.track);
     for (const c of mains) c.autoKind = c.entry ? 'vjezdove' : /^(Sc|Lc)/.test(c.name) ? 'cestove' : /^(VS|VL)/.test(c.name) ? 'vlozene' : 'odjezdove';
+    /** an inserted signal (VS / VL): automatically, or chosen in the settings */
+    const insertedKind = n => (SIGNAL_KINDS.includes(cfg(n.name).druh) ? cfg(n.name).druh : n.autoKind) === 'vlozene';
     for (const c of mains.filter(c => c.autoKind === 'odjezdove')) {
         const targets = new Map();
         search(c, c.dir, new Set(), targets, false, [], c);
@@ -470,7 +472,7 @@ export function convertToStation(grid, options = {}) {
         const want = settings ? cfg(c.name).koleje : null;
         const chosen = Array.isArray(want) ? free.filter(b => want.map(String).includes(labelNumbers.get(b.edge))) : [];
         if (Array.isArray(want) && want.some(n => n !== '-') && !chosen.length) {
-            warnings.push(`${at(c.x, c.y)} odjezdové návěstidlo ${c.name}: kolej ${want.filter(n => n !== '-').join(', ')} z nastavení za ním není (nebo má vlastní vložené / cestové návěstidlo)`);
+            warnings.push(`${at(c.x, c.y)} odjezdové návěstidlo ${c.name}: kolej ${want.filter(n => n !== '-').join(', ')} z nastavení za ním není (nebo má vlastní cestové návěstidlo)`);
         }
         const pool = chosen.length ? chosen : free;
         if (pool.length === 1) return pool[0];
@@ -501,14 +503,16 @@ export function convertToStation(grid, options = {}) {
         if (!Array.isArray(want)) return free;
         // ["-"] = the settings switched all tracks off
         for (const n of want) if (n !== '-' && !free.some(b => labelNumbers.get(b.edge) === String(n))) {
-            warnings.push(`${at(c.x, c.y)} skupinové návěstidlo ${c.name}: kolej ${n} pod ním není (nebo má vlastní ${c.kind === 'shunt' ? 'seřaďovací' : 'vložené / cestové'} návěstidlo)`);
+            warnings.push(`${at(c.x, c.y)} skupinové návěstidlo ${c.name}: kolej ${n} pod ním není (nebo má vlastní ${c.kind === 'shunt' ? 'seřaďovací' : 'cestové'} návěstidlo)`);
         }
         return free.filter(b => want.map(String).includes(labelNumbers.get(b.edge)));
     }
 
     /**
      * Main tracks a group exit signal in the switch zone is valid for: against its direction, the first numbered track
-     * on every branch. A track with its own inserted / route signal in front of the group signal (VS, Sc) is "by" it.
+     * on every branch. A track with its own route signal in front of the group signal (Sc) is "by" it; a track with an
+     * inserted signal (VS) is not: the group signal has a route from it and the inserted signal shows "Odjezdové
+     * návěstidlo dovoluje jízdu" for it ("inserted" = its name).
      * For a group shunting signal (shunt = true) every numbered track counts (also a siding), main signals are passed and
      * a track with its own shunting signal in the same direction is "by" that one.
      */
@@ -527,7 +531,9 @@ export function convertToStation(grid, options = {}) {
             const n = other(e, node), into = entryInto(e, node);
             if (n.type === 'signal' && n.kind === (shunt ? 'shunt' : 'main') && n.dir === c.dir) {
                 const own = edgeAt(n, OPPOSITE[n.dir]);
-                if (own && numbered.has(own) && !out.some(b => b.edge === own)) out.push({ edge: own, by: n.name });
+                const len = [...visited].reduce((s, x) => s + x.cells, 0) + (own ? own.cells : 0);
+                if (own && numbered.has(own) && !out.some(b => b.edge === own))
+                    out.push(!shunt && insertedKind(n) ? { edge: own, by: null, inserted: n.name, len } : { edge: own, by: n.name });
                 return;
             }
             if (n.type === 'switch') {
@@ -556,8 +562,12 @@ export function convertToStation(grid, options = {}) {
     const found = [];
     const routeList = [];  // every route the layout gives: {key, od, z, na, mijene, auto}
     const off = new Set((sc.cesty && sc.cesty.vypnute) || []);
+    // an inserted signal on a track a group exit signal is valid for has no routes of its own: the group signal has a route
+    // from its track, the inserted signal shows "Odjezdové návěstidlo dovoluje jízdu" when it is cleared for that track
+    const covered = new Set();
+    for (const g of mains) if (g.sigKind === 'skupinove' && !trackNumbers.has(g.track)) for (const b of groupTracks(g)) if (b.inserted) covered.add(b.inserted);
     for (const c of mains) {
-        if (c.sigKind === 'vnitrni') continue;
+        if (c.sigKind === 'vnitrni' || covered.has(c.name)) continue;
         if (c.entry) { const line = lineBehind(c, c.track); if (line) lineUse.get(line).entry = true; }
         const targets = new Map();
         search(c, c.dir, new Set(), targets, c.entry, [], c);
@@ -570,7 +580,7 @@ export function convertToStation(grid, options = {}) {
         let starts = [null];
         if (c.sigKind === 'skupinove' && !trackNumbers.has(c.track)) {
             starts = groupTracks(c).map(b => b.edge);
-            if (!starts.length) continue; // every track has its own signal (VS / Sc): no routes of its own
+            if (!starts.length) continue; // every track has its own route signal (Sc): no routes of its own
         } else if (c.ownTrack) starts = [c.ownTrack.edge]; // an exit signal behind a switch of its track
         if (!targets.size) {
             warnings.push(`${at(c.x, c.y)} od návěstidla ${c.name} nevede žádná vlaková cesta ` + (c.entry ? '(na číslovanou dopravní kolej)' : 'na trať, zůstane na Stůj'));
@@ -749,8 +759,8 @@ export function convertToStation(grid, options = {}) {
         boxes: boxes.map(b => ({ id: b.id, name: b.name, autoName: b.autoName, indicators: b.indicators || 'pristroj', pointLevers: b.pointLevers, trackLocks: b.trackLocks, central: !!b.central })),
         signals: mains.map(c => ({
             name: c.name, x: c.x, y: c.y, box: c.box, autoBox: c.autoBox, kind: c.sigKind, autoKind: c.autoKind,
-            behind: (c.behind || []).map(b => ({ number: labelNumbers.get(b.edge), by: b.by })),
-            tracks: cfg(c.name).koleje || null, validity: validity(c), autoValidity: autoValidity(c),
+            behind: (c.behind || []).map(b => ({ number: labelNumbers.get(b.edge), by: b.by, inserted: b.inserted || null })),
+            tracks: cfg(c.name).koleje || null, validity: validity(c), autoValidity: autoValidity(c), groupOf: c.sigKind === 'vlozene' && covered.has(c.name),
             // exit signal in the switch zone: the track its routes start on, chosen and automatic
             start: c.ownTrack ? labelNumbers.get(c.ownTrack.edge) : null,
             autoStart: c.ownTrack ? labelNumbers.get((exitTrack(c, false) || c.ownTrack).edge) : null,

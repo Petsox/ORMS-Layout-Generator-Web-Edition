@@ -601,6 +601,8 @@ svg.i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor;
 .sc-lock .m::before { content: "− "; color: #f88; }
 .sc-lock .p::before { content: "+ "; color: #8f8; }
 .sc-lock .e::before { content: none; }
+.sc-lock > .h { grid-column: 1 / -1; flex-direction: row; justify-content: space-between; gap: 6px; border-bottom: 1px solid #555; }
+.sc-lock > .h b { font-size: 12px; }
 
 /* ---------------------------------------------------------------- narrow screens */
 @media (max-width: 1280px) {

@@ -16,9 +16,9 @@ export const KIND_TITLE = {
 const KIND_HELP = {
     vjezdove: 'za ním je trať; cesty vedou na první dopravní kolej',
     odjezdove: 'stojí na konci dopravní koleje; cesty vedou na trať',
-    skupinove: 'stojí ve zhlaví a platí pro víc kolejí; cesta z každé koleje pod ním',
+    skupinove: 'odjezdové, které stojí ve zhlaví a platí pro víc kolejí; cesta z každé koleje pod ním (i z koleje s vloženým návěstidlem)',
     cestove: 'Sc / Lc: cesta vede přes další hlavní návěstidlo, opakuje jeho návěst',
-    vlozene: 'VS / VL na koleji pod skupinovým: „Odjezdové návěstidlo dovoluje jízdu“',
+    vlozene: 'VS / VL na koleji pod skupinovým: nemá vlastní cesty ani kličku; bliká bíle („Odjezdové návěstidlo dovoluje jízdu“), když skupinové dovolí odjezd z jeho koleje',
     vnitrni: 'nemá vlastní cesty, rozsvítí se, když přes něj vede vjezd',
 };
 /** kinds of shunting signals: a group one stands in the switch zone and is valid for several main tracks */
@@ -168,6 +168,16 @@ export function initSignalCraft(env) {
             change(s => setPath(s, JSON.parse(el.dataset.sc), v));
             return;
         }
+        if (el.dataset.kind !== undefined) {
+            // the kind; an exit signal keeps its checkbox "skupinové"
+            const name = el.dataset.kind, s = res.info.signals.find(x => x.name === name), v = el.value;
+            change(st => setPath(st, ['prvky', name, 'druh'], v === 'odjezdove' && s && s.kind === 'skupinove' ? 'skupinove' : v));
+            return;
+        }
+        if (el.dataset.groupKind !== undefined) {
+            change(st => setPath(st, ['prvky', el.dataset.groupKind, 'druh'], el.checked ? 'skupinove' : 'odjezdove'));
+            return;
+        }
         if (el.dataset.mech !== undefined) {
             // coupled switches have one lever: all of them together
             change(s => { for (const n of JSON.parse(el.dataset.mech)) setPath(s, ['prvky', n, 'mechanicke'], el.checked || ''); });
@@ -283,9 +293,13 @@ export function initSignalCraft(env) {
         ${boxes.map(b => `<option value="${esc(b.id)}"${value === b.id ? ' selected' : ''}>${esc(b.id)}</option>`).join('')}</select>`;
     const cfg = name => (sc.prvky && sc.prvky[name]) || {};
     const boxDot = id => { const i = boxIndex(id); return i < 0 ? '' : `<span class="sc-dot scb-${i % BOX_COLOURS}"></span>`; };
-    const kindSelect = (s, o) => `<select ${path(['prvky', s.name, 'druh'])} data-default="">
-        <option value="">auto (${KIND_TITLE[s.autoKind]})</option>
-        ${Object.entries(KIND_TITLE).map(([k, t]) => `<option value="${k}"${o.druh === k ? ' selected' : ''} title="${esc(KIND_HELP[k])}">${t}</option>`).join('')}</select>`;
+    // kind of a main signal: a group one is an exit signal with the checkbox "skupinové" (in the settings and the station file
+    // still "druh": "skupinove")
+    const asExit = k => (k === 'skupinove' ? 'odjezdove' : k);
+    const kindSelect = (s, o) => `<select data-kind="${esc(s.name)}">
+        <option value="">auto (${KIND_TITLE[asExit(s.autoKind)]}${s.autoKind === 'skupinove' ? ', skupinové' : ''})</option>
+        ${Object.entries(KIND_TITLE).filter(([k]) => k !== 'skupinove').map(([k, t]) => `<option value="${k}"${o.druh && asExit(o.druh) === k ? ' selected' : ''} title="${esc(KIND_HELP[k])}">${t}</option>`).join('')}</select>
+        ${asExit(s.kind) === 'odjezdove' ? `<label class="chk" title="${esc(KIND_HELP.skupinove)}"><input type="checkbox" data-group-kind="${esc(s.name)}"${s.kind === 'skupinove' ? ' checked' : ''}> skupinové</label>` : ''}`;
     const shuntKindSelect = (s, o) => `<select ${path(['prvky', s.name, 'druh'])} data-default="">
         <option value="">auto (${SHUNT_KIND_TITLE[s.autoKind]})</option>
         ${Object.entries(SHUNT_KIND_TITLE).map(([k, t]) => `<option value="${k}"${o.druh === k ? ' selected' : ''} title="${esc(SHUNT_KIND_HELP[k])}">${t}</option>`).join('')}</select>`;
@@ -319,7 +333,7 @@ export function initSignalCraft(env) {
     const groupTracks = s => {
         const free = s.behind.filter(b => !b.by), by = s.behind.filter(b => b.by);
         if (!s.behind.length) return '<span class="muted">žádná dopravní kolej za ním</span>';
-        return free.map(b => `<label class="chk"><input type="checkbox" data-group-track="${esc(s.name)}" value="${esc(b.number)}"${!s.tracks || s.tracks.map(String).includes(b.number) ? ' checked' : ''}> ${esc(b.number)}</label>`).join(' ')
+        return free.map(b => `<label class="chk"${b.inserted ? ` title="vložené návěstidlo ${esc(b.inserted)} dá „Odjezdové návěstidlo dovoluje jízdu“"` : ''}><input type="checkbox" data-group-track="${esc(s.name)}" value="${esc(b.number)}"${!s.tracks || s.tracks.map(String).includes(b.number) ? ' checked' : ''}> ${esc(b.number)}${b.inserted ? ` <span class="muted">(${esc(b.inserted)})</span>` : ''}</label>`).join(' ')
             + by.map(b => ` <span class="muted" title="kolej má vlastní návěstidlo">${esc(b.number)} (${esc(b.by)})</span>`).join('');
     };
     // an exit signal in the switch zone (a switch between its track and the signal): the track it belongs to
@@ -331,6 +345,9 @@ export function initSignalCraft(env) {
             ${free.map(b => `<option value="${esc(b.number)}"${chosen === b.number ? ' selected' : ''}>${esc(b.number)}</option>`).join('')}</select>`;
     };
     const signalTracks = s => (s.kind === 'skupinove' ? groupTracks(s) : s.start != null ? 'odjezd z koleje ' + exitTrackSelect(s) : '');
+    // a signal without a lever of its own: why (an inner one, an inserted one under a group signal)
+    const noLever = s => (s.kind === 'vnitrni' ? 'vnitřní návěstidlo nemá návěstní kličku ani páku'
+        : s.groupOf ? 'vložené návěstidlo nemá vlastní kličku ani páku: bliká, když skupinové návěstidlo dovolí odjezd z jeho koleje' : '');
 
     function messages(cls, title, texts) {
         if (!texts.length) return '';
@@ -432,7 +449,7 @@ export function initSignalCraft(env) {
         const rows = i.signals.map(s => {
             const o = cfg(s.name);
             return `<tr><td>${where(s.x, s.y, s.name)}</td><td>${kindSelect(s, o)}</td><td>${validitySelect(s, o)}</td><td>${boxDot(s.box)}${boxSelect(['prvky', s.name, 'stavedlo'], o.stavedlo, s.autoBox, i.boxes)}</td>
-                <td>${s.kind === 'vnitrni' ? '<span class="muted" title="vnitřní návěstidlo nemá návěstní kličku ani páku">–</span>' : mechCheck([s.name], 'páka')}${s.kind !== 'vnitrni' && cfg(s.name).mechanicke ? ' ' + armsSelect(s) : ''}</td>
+                <td>${noLever(s) ? `<span class="muted" title="${noLever(s)}">–</span>` : mechCheck([s.name], 'páka')}${!noLever(s) && cfg(s.name).mechanicke ? ' ' + armsSelect(s) : ''}</td>
                 <td>${signalTracks(s)}</td><td class="num">${routesOf(s.name) || '<span class="muted">–</span>'}</td></tr>`;
         });
         const simple = (list, title) => list.length ? `<h3 class="sc-h">${title}</h3><table class="sc-tab narrow"><thead><tr><th>Název</th><th>Stavědlo</th></tr></thead><tbody>${list.map(s =>
@@ -444,8 +461,8 @@ export function initSignalCraft(env) {
                 return `<tr><td>${where(s.x, s.y, s.name)}</td><td>${shuntKindSelect(s, o)}</td><td>${validitySelect(s, o)}</td><td>${boxDot(s.box)}${boxSelect(['prvky', s.name, 'stavedlo'], o.stavedlo, s.autoBox, i.boxes)}</td>
                     <td>${mechCheck([s.name], 'páka')}</td><td>${s.kind === 'skupinove' ? groupTracks(s) : ''}</td></tr>`;
             }).join('')}</tbody></table>${mechAll(i.shunts.map(s => s.name), 'Seřaďovací návěstidla')}` : '';
-        return `<p class="sc-pozn">Druh se odhaduje z kolejiště a předpony názvu. <b>Platí</b>: hlavní návěstidlo platné i pro posun má posunovou kličku (červený štítek), platné jen pro jízdu vlaku ji nemá; platné jen pro posun se stane seřaďovacím (modrý štítek, bez vlakových cest). <b>Skupinové</b> návěstidlo ve zhlaví dostane cestu z každé zaškrtnuté koleje (na závěrníku pak je číslo koleje); kolej s vlastním vloženým nebo cestovým návěstidlem (VS, Sc) ho nepotřebuje. <b>Odjezdové</b> návěstidlo, které stojí ve zhlaví za výhybkou své koleje, platí pro jednu kolej (podle čísla v názvu, S1 → 1, nebo vybranou): cesta začíná na ní, výhybky mezi ní a návěstidlem do cesty patří a na závěrníku je číslo koleje. <b>Skupinové seřaďovací</b> návěstidlo ve zhlaví platí pro zaškrtnuté koleje za ním (kolej s vlastním seřaďovacím návěstidlem ho nepotřebuje); v souboru stanice jsou jeho koleje uvedené, SignalCraft je zatím nepoužívá. <b>Mechanické</b> návěstidlo má na stavědle místo návěstní (seřaďovací místo posunové) kličky velkou stavěcí páku a celý přístroj stojí místo dřevěné skříně na černém litinovém rámu; posunová klička hlavního návěstidla s červeným štítkem zůstává nahoře. <b>Dvojitou páku</b> má dvouramenné návěstidlo: levá páka (v základu dole) staví jedno rameno pro cesty bez omezení rychlosti, pravá (v základu nahoře) obě ramena pro cesty se sníženou rychlostí. Auto ji dá návěstidlu, od kterého vedou cesty obojí.</p>
-            <table class="sc-tab"><thead><tr><th>Návěstidlo</th><th>Druh</th><th>Platí</th><th>Stavědlo</th><th>Mechanické</th><th>Platí pro koleje</th><th class="num">Cest</th></tr></thead><tbody>${rows.join('')}</tbody></table>${mechAll(i.signals.filter(s => s.kind !== 'vnitrni').map(s => s.name), 'Hlavní návěstidla')}
+        return `<p class="sc-pozn">Druh se odhaduje z kolejiště a předpony názvu. <b>Platí</b>: hlavní návěstidlo platné i pro posun má posunovou kličku (červený štítek), platné jen pro jízdu vlaku ji nemá; platné jen pro posun se stane seřaďovacím (modrý štítek, bez vlakových cest). <b>Skupinové</b> (zaškrtávátko u odjezdového) návěstidlo ve zhlaví dostane cestu z každé zaškrtnuté koleje (na závěrníku pak je číslo koleje); kolej s vlastním cestovým návěstidlem (Sc) ho nepotřebuje. <b>Vložené</b> návěstidlo (VS, VL) na koleji pod skupinovým nemá vlastní cesty, kličku ani páku: cestu z jeho koleje má skupinové návěstidlo a vložené bliká bíle (Odjezdové návěstidlo dovoluje jízdu), když skupinové dovolí odjezd právě z jeho koleje. <b>Odjezdové</b> návěstidlo, které stojí ve zhlaví za výhybkou své koleje, platí pro jednu kolej (podle čísla v názvu, S1 → 1, nebo vybranou): cesta začíná na ní, výhybky mezi ní a návěstidlem do cesty patří a na závěrníku je číslo koleje. <b>Skupinové seřaďovací</b> návěstidlo ve zhlaví platí pro zaškrtnuté koleje za ním (kolej s vlastním seřaďovacím návěstidlem ho nepotřebuje); v souboru stanice jsou jeho koleje uvedené, SignalCraft je zatím nepoužívá. <b>Mechanické</b> návěstidlo má na stavědle místo návěstní (seřaďovací místo posunové) kličky velkou stavěcí páku a celý přístroj stojí místo dřevěné skříně na černém litinovém rámu; posunová klička hlavního návěstidla s červeným štítkem zůstává nahoře. <b>Dvojitou páku</b> má dvouramenné návěstidlo: levá páka (v základu dole) staví jedno rameno pro cesty bez omezení rychlosti, pravá (v základu nahoře) obě ramena pro cesty se sníženou rychlostí. Auto ji dá návěstidlu, od kterého vedou cesty obojí.</p>
+            <table class="sc-tab"><thead><tr><th>Návěstidlo</th><th>Druh</th><th>Platí</th><th>Stavědlo</th><th>Mechanické</th><th>Platí pro koleje</th><th class="num">Cest</th></tr></thead><tbody>${rows.join('')}</tbody></table>${mechAll(i.signals.filter(s => !noLever(s)).map(s => s.name), 'Hlavní návěstidla')}
             ${shunts}${simple(i.crossings, 'Přejezdy (krabička na poličce stavědla)')}`;
     }
 
@@ -550,7 +567,15 @@ export function initSignalCraft(env) {
             const shunt = eq.shuntLevers.filter(k => !k.mechanical).map(k => `<li><b>${esc(k.id)}</b> ${[k.a, k.b].filter(Boolean).map(s => `<span class="sc-pl ${s.colour === 'modry' ? 'blue' : 'red'}">${esc(s.signal)}</span>`).join(' ')}</li>`).join('');
             const locks = eq.lockSets.map(set => `<div class="sc-set"><div class="sc-set-name">${esc(set.name)}</div><div class="sc-locks">${set.locks.map(id => {
                 const k = eq.trackLocks.get(id);
-                const col = p => (p ? `<div class="n">${esc(p.number)}${p.type === 'ENTRY' ? ' od' : p.type === 'EXIT' ? ' do' : ''}</div><div class="m${p.minus.length || p.pointLocks.length ? '' : ' e'}">${esc([...p.minus, ...p.pointLocks].join(' ')) || '&nbsp;'}</div><div class="p${p.plus.length ? '' : ' e'}">${esc(p.plus.join(' ')) || '&nbsp;'}</div>` : '<div class="n">&nbsp;</div>');
+                const table = p => `<div class="m${p.minus.length || p.pointLocks.length ? '' : ' e'}">${esc([...p.minus, ...p.pointLocks].join(' ')) || '&nbsp;'}</div><div class="p${p.plus.length ? '' : ' e'}">${esc(p.plus.join(' ')) || '&nbsp;'}</div>`;
+                // a lock of one track (central signal box): "Vjezd" over the left position, "Odjezd" over the right one, the
+                // number of the track between them (as on the real plates)
+                if (k.directions) {
+                    const p = k.positions.find(Boolean);
+                    return `<div class="sc-lock" title="kolejový závěrník ${k.number}: vlevo vjezd na kolej, vpravo odjezd z ní"><div class="h"><span>${k.positions[0] ? 'Vjezd' : ''}</span><b>${esc(p ? p.number : '')}</b><span>${k.positions[1] ? 'Odjezd' : ''}</span></div>`
+                        + `<div>${k.positions[0] ? table(k.positions[0]) : '&nbsp;'}</div><div>${k.positions[1] ? table(k.positions[1]) : '&nbsp;'}</div></div>`;
+                }
+                const col = p => (p ? `<div class="n">${esc(p.number)}${p.type === 'ENTRY' ? ' od' : p.type === 'EXIT' ? ' do' : ''}</div>` + table(p) : '<div class="n">&nbsp;</div>');
                 return `<div class="sc-lock" title="kolejový závěrník ${k.number}"><div>${col(k.positions[0])}</div><div>${col(k.positions[1])}</div></div>`;
             }).join('')}</div></div>`).join('');
             return `<div class="sc-dev"><h3>${boxDot(eq.box)}${esc(eq.name)} <span class="muted">(${esc(eq.box)}, ${eq.central ? 'celá stanice' : (eq.side === 'L' ? 'levé' : 'pravé') + ' zhlaví'})</span></h3>
@@ -617,11 +642,11 @@ export function initSignalCraft(env) {
             }
             if (!s) return '';
             const o = cfg(s.name);
-            let h = head + `<label class="field">Druh ${kindSelect(s, o)}<small>${esc(KIND_HELP[s.kind])}</small></label>
+            let h = head + `<div class="field">Druh ${kindSelect(s, o)}<small>${esc(KIND_HELP[s.kind])}</small></div>
                 <label class="field">Platí ${validitySelect(s, o)}</label>
                 <label class="field">Stavědlo ${boxSelect(['prvky', s.name, 'stavedlo'], o.stavedlo, s.autoBox, i.boxes)}</label>`;
-            if (s.kind !== 'vnitrni') h += mechCheck([s.name], 'Mechanické <span class="muted">(stavěcí páka místo kličky)</span>', ' block');
-            if (s.kind !== 'vnitrni' && o.mechanicke) h += `<label class="field">Páka ${armsSelect(s)}</label>`;
+            if (!noLever(s)) h += mechCheck([s.name], 'Mechanické <span class="muted">(stavěcí páka místo kličky)</span>', ' block');
+            if (!noLever(s) && o.mechanicke) h += `<label class="field">Páka ${armsSelect(s)}</label>`;
             if (s.kind === 'skupinove') h += `<div class="field">Platí pro koleje<div>${groupTracks(s)}</div></div>`;
             else if (s.start != null) h += `<label class="field">Odjezd z koleje ${exitTrackSelect(s)}<small>stojí ve zhlaví za výhybkou: cesta začíná na koleji, výhybky mezi ní a návěstidlem patří do cesty</small></label>`;
             return h + '</div>';

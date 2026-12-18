@@ -1,5 +1,19 @@
 # ORMS Layout Generator – změny
 
+## 18. 12. 2026 – skupinové jako zaškrtávátko, vložená návěstidla, závěrníky ústředního stavědla
+
+- Režim SignalCraft, záložka Návěstidla a panel Buňka: **skupinové** už není druh návěstidla, ale zaškrtávátko u odjezdového
+  (auto ho zaškrtne návěstidlu ve zhlaví s očíslovanými kolejemi za ním). V nastavení i v souboru stanice zůstává
+  `"druh": "skupinove"`.
+- Vložená návěstidla (VS / VL) na kolejích pod skupinovým: skupinové návěstidlo má cestu z každé koleje i s vloženým
+  návěstidlem (`"z"`), vložené návěstidlo nemá vlastní cesty, kličku ani páku a v SignalCraftu dá *Odjezdové návěstidlo
+  dovoluje jízdu*, když skupinové dovolí odjezd z jeho koleje. Dřív měla vložená návěstidla cesty přes skupinové
+  (`"mijene"`) a mechanické skupinové návěstidlo s nimi nešlo postavit; res/emzz-model.js takové starší soubory převede
+  jako SignalCraft a vynechá cestu skupinového návěstidla z krátkého úseku, na kterém stojí (u6, u13).
+- Ústřední stavědlo: kolejový závěrník pro každou kolej traťové koleje, vlevo *Vjezd*, vpravo *Odjezd*, číslo koleje mezi
+  nimi (záložka Přístroje i ve hře).
+- Nápověda: skupinová a vložená návěstidla, posun reliéfu, traťové koleje na reliéfu, hloubka přístroje s pákami.
+
 ## 13. 12. 2026 – oblast reliéfu stavědla
 
 - Režim SignalCraft, záložka Přístroje: každé stavědlo může mít vlastní oblast reliéfu nad svým přístrojem (výběr v mřížce,

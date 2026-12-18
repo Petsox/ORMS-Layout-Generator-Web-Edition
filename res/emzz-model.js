@@ -274,15 +274,35 @@ export function buildModel(def) {
         return r;
     }
 
-    for (const dc of def.cesty || []) {
+    /**
+     * An inserted signal (VS / VL) has no route and no lever of its own: it shows "Odjezdové návěstidlo dovoluje jízdu" when
+     * the group exit signal ahead lets the train from its track go. A route of an inserted signal over that signal ("mijene",
+     * as older exports have it) is the route of the group signal from the track of the inserted signal (Station.insertedRoute).
+     */
+    function insertedRoute(dc) {
+        const s = st.signals.get(dc.od), passed = list(dc.mijene);
+        if (!s || !s.inserted || dc.z || !passed.length || !st.signals.has(passed[0])) return dc;
+        const { id, nazev, mijene, ...rest } = dc;
+        return { ...rest, od: passed[0], z: s.track, ...(passed.length > 1 ? { mijene: passed.slice(1) } : {}) };
+    }
+    for (const d of def.cesty || []) {
+        const dc = insertedRoute(d);
         for (const target of list(dc.na)) {
             const r = buildRoute(dc, target);
             if (!r) continue;
+            // (the route of an inserted signal may be in the file as the route of its group signal too)
+            if (st.routes.has(r.id) && dc !== d) continue;
             if (st.routes.has(r.id)) err.push(`cesta ${r.id} je definována dvakrát`);
             st.routes.set(r.id, r);
         }
     }
     if (err.length) return { errors: err, st };
+    // a signal with routes from the tracks behind it (a group signal in the switch zone) has none from the short track it
+    // stands on: such a route of an older export would put that track on the track locks and the relief
+    for (const r of [...st.routes.values()]) {
+        if (r.startTrack || !empty(st.tracks.get(st.signals.get(r.from).track).number)) continue;
+        if ([...st.routes.values()].some(o => o.startTrack && o.from === r.from)) st.routes.delete(r.id);
+    }
     const routes = [...st.routes.values()];
     for (const r of routes) {
         for (const c of st.crossings.values()) if (c.tracks.some(ct => r.allSegments().some(s => s.track === ct))) r.crossings.push(c.id);
@@ -592,7 +612,8 @@ const shortBox = id => { const m = String(id).match(/^ST\s*(\d+)$/i); return m ?
 /**
  * Positions of the track locks of a set (a line track, or a consent block) before they get their locks: one per
  * combination of this box's switches in '−' and '+', shared by all routes with it (the number lists their tracks).
- * separate = every movement has its own position, also an entry and an exit with the same switches (central signal box).
+ * separate = every movement has its own position, also an entry and an exit with the same switches (central signal box):
+ * a lock per track, the entry on the left ("Vjezd"), the exit on the right ("Odjezd").
  */
 function lockSetDraft(group, name, consent = false, separate = false) {
     const positions = [], byKey = new Map();
@@ -623,11 +644,22 @@ function lockSetDraft(group, name, consent = false, separate = false) {
             const inn = positions.some(p => p.type !== 'EXIT'), out = positions.some(p => p.type !== 'ENTRY');
             return inn && out ? 'od/do' : inn ? 'od' : 'do';
         },
-        /** two positions per lock, numbered on from n; returns the last number */
+        /**
+         * two positions per lock, numbered on from n; returns the last number. A central signal box has a lock per track: the
+         * entry on the left, the exit on the right (an empty side when the track has only one of them)
+         */
         locks(eq, set, n) {
-            for (let i = 0; i < positions.length; i += 2) {
+            const pairs = [];
+            if (separate) {
+                const byTrack = new Map();
+                for (const p of positions) {
+                    if (!byTrack.has(p.track)) { byTrack.set(p.track, [null, null]); pairs.push(byTrack.get(p.track)); }
+                    byTrack.get(p.track)[p.type === 'EXIT' ? 1 : 0] = p;
+                }
+            } else for (let i = 0; i < positions.length; i += 2) pairs.push([positions[i], positions[i + 1] || null]);
+            for (const two of pairs) {
                 n++;
-                const kz = { id: 'KZ' + n, number: n, group, positions: [positions[i], positions[i + 1] || null], consents: [] };
+                const kz = { id: 'KZ' + n, number: n, group, positions: two, consents: [], directions: separate };
                 for (const p of kz.positions) {
                     if (!p) continue;
                     for (const rid of p.routes) eq.routeLock.set(rid, kz.id);
